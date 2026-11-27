@@ -6,8 +6,7 @@ holds one block per page (`page_1`, `page_2`, ...), each in the form of a page
 answer, and the merge of the page mode reads the blocks. The page mode stays the
 default: with it, and for a document of one page, the requests are those of #18.
 
-More tests of the request and of the parser: `test_omni_document_request.py`. The
-adversarial cases: `test_omni_document_safety.py`.
+The provenance and safety cases: `test_omni_document_safety.py`.
 """
 
 import base64
