@@ -79,6 +79,7 @@ The scope is off, so nothing is fixed here. Each point must be solved or accepte
 - Each finding rests on 1 to 3 documents. The evaluation reads documents: it runs no claim, no routing and no payment.
 - "Wrong" follows the answer key and the exact comparison of the harness: a name with a date of birth is wrong.
 - The first value wins between pages (D80 (12)): a change of this merge is not part of #126.
+- **After the runs, the label checks changed** (review of #125, pull request #128): "total" with another word after it is not taken as the total. On mp1-04 the lure "Total with options" no longer passes the check, and the right "Total of the quote" does not pass it either: the reader stores this right total at 0.5, so a person checks it. The tests of MP1 pin both. The numbers above do not change: this total was already at 0.5 in every run, because its list of line items was not complete. The 129 saved answers, read again offline through the merged code, give the same 210 field rows.
 
 ## How to reproduce
 

@@ -35,6 +35,11 @@ Json = dict[str, Any]
 # requests of one run on the 8 documents and 19 pages: one classify call per
 # document, then one call per page or one call per document
 PER_RUN = {"page": 8 + 19, "document": 8 + 8}
+# The one right value of a text PDF that the label check of #125 does not verify: the
+# quote prints its total as "Total of the quote", and "total" with another word after
+# it is not taken as the total (review of pull request #128). The value and its source
+# are stored, at 0.5: a person checks it.
+NOT_VERIFIED = {("mp1-04-repair-quote-terms.pdf", "total")}
 
 
 @pytest.fixture(autouse=True)
@@ -122,7 +127,8 @@ def by_name(out: Extraction) -> dict[str, Any]:
 @pytest.mark.parametrize("scope", omni.SCOPES)
 def test_a_right_answer_gives_every_field_on_its_page(path: Path, scope: str) -> None:
     """Both scopes can read the set: no key snippet is refused by the checks of the
-    reader. A text page gives checked evidence, a scan page a whole-page box."""
+    reader. A text page gives checked evidence (0.9; one right value gets 0.5 by the
+    label check, see NOT_VERIFIED), a scan page a whole-page box."""
     key = key_of(path.name)
     out, calls = read(path, scope, page_answers(key))
     scan = key.get("variant") == "scan"
@@ -137,7 +143,8 @@ def test_a_right_answer_gives_every_field_on_its_page(path: Path, scope: str) ->
             assert field.confidence == UNVERIFIED and field.source.snippet is None
             assert field.source.box is not None
         else:
-            assert field.confidence == VERIFIED, name
+            careful = (path.name, name) in NOT_VERIFIED
+            assert field.confidence == (UNVERIFIED if careful else VERIFIED), name
             assert field.source.snippet == present[name]["snippet"]
     if scan:  # nothing on a scan confirms a line: no list
         assert out.line_items == []
@@ -212,17 +219,20 @@ def test_a_row_that_the_model_leaves_out_is_not_seen_known_limit(scope: str) -> 
 
 
 @pytest.mark.parametrize("scope", omni.SCOPES)
-def test_the_total_with_options_passes_the_label_check_known_limit(scope: str) -> None:
-    """mp1-04, page 2: "Total with options CHF 9,763.50" under a total label. The
-    label check cannot tell it from the total of the quote: a wrong value at 0.9, in
-    both scopes. The set measures this; no rule was changed for it."""
+def test_the_total_with_options_is_stored_for_a_person(scope: str) -> None:
+    """mp1-04, page 2: "Total with options CHF 9,763.50". Before the review of #125
+    the label check took it for the total: a wrong value at 0.9, in both scopes.
+    Now "total" with another word after it is not the total: the value is stored
+    with its page at 0.5, and a person checks it."""
     path = MP1 / "mp1-04-repair-quote-terms.pdf"
     answers = page_answers(key_of(path.name))
     answers[1]["values"]["total"] = 9763.5
     answers[1]["snippets"]["total"] = "CHF 9,763.50"
     out, _ = read(path, scope, answers)
     total = by_name(out)["total"]
-    assert total.value == 9763.5 and total.confidence == VERIFIED
+    assert total.value == 9763.5 and total.source.page == 2
+    assert total.source.snippet == "CHF 9,763.50"
+    assert total.confidence == UNVERIFIED
 
 
 @pytest.mark.parametrize("scope", omni.SCOPES)
@@ -372,9 +382,9 @@ def test_a_perfect_model_gives_every_field_right_in_both_scopes(
     assert fields["read"] == fields["page_right"] == 33
     assert overall["documents"]["passed"] == overall["documents"]["count"] == 8
     assert overall["documents"]["classified_right"] == 8
-    # the 26 present fields of the text PDFs are checked evidence; the 7 fields of
-    # the two scans are for a person
-    assert fields["right_trusted"] == 26 and fields["incorrect_trusted"] == 0
+    # 25 of the 26 present fields of the text PDFs are checked evidence. The total
+    # of mp1-04 (NOT_VERIFIED) and the 7 fields of the two scans are for a person
+    assert fields["right_trusted"] == 25 and fields["incorrect_trusted"] == 0
     # the 4 lines of the scan are refused by the rule of the reader, in both scopes
     lines = overall["line_items"]
     assert (lines["expected"], lines["right"]) == (39, 35)

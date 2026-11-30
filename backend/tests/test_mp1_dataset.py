@@ -334,11 +334,21 @@ def test_the_two_absent_fields_are_the_lures_of_the_set() -> None:
 # ============================================ every snippet is printed on its page
 
 
+# The one key value that the label check of #125 does not verify. The quote prints its
+# total as "Total of the quote", and "total" with another word after it is not taken as
+# the total (review of pull request #128). The reader stores this right value at 0.5,
+# so a person checks it. The set is frozen: the wording of the document stays.
+NOT_VERIFIED = {
+    S04: ["total: the label check does not verify 'CHF 8,488.50' on page 2"],
+}
+
+
 @pytest.mark.parametrize("stem", TEXT_STEMS)
 def test_each_text_pdf_passes_every_check_against_its_key(stem: str) -> None:
     """Each snippet is on the text layer of its page, holds its value and passes the
-    label check; each line is on its page, in order; the amounts add up."""
-    assert problems(MP1 / f"{stem}.pdf", key_of(stem)) == []
+    label check (one named exception); each line is on its page, in order; the
+    amounts add up."""
+    assert problems(MP1 / f"{stem}.pdf", key_of(stem)) == NOT_VERIFIED.get(stem, [])
 
 
 @pytest.mark.parametrize("stem", SCAN_STEMS)
@@ -392,17 +402,17 @@ def test_a_lure_does_not_verify_as_the_field_it_looks_like(
     ), why
 
 
-def test_the_total_with_options_verifies_as_the_total_a_known_limit_of_the_check() -> (
-    None
-):
-    """A known limit: the label check cannot tell `Total with
-    options CHF 9,763.50` from the total of the quote. It is pinned as true, so that
-    a change of the check, or of the wording, is seen."""
+def test_the_label_check_verifies_no_total_of_the_quote() -> None:
+    """Since the review of #125, "total" with another word after it is not the total.
+    So the lure `Total with options CHF 9,763.50` is no longer verified (before, a
+    known limit: 0.9). The cost: the right `Total of the quote CHF 8,488.50` is not
+    verified either. Both are pinned, so that a change of the check, or of the
+    wording, is seen."""
     text = page_texts(MP1 / f"{S04}.pdf")[1]
     assert omni._shown("CHF 9,763.50", text) and has(text, "Total with options")
-    assert labels.verified("repair_quote", "total", 9763.5, "CHF 9,763.50", text)
-    # the right total of the quote is verified too
-    assert labels.verified("repair_quote", "total", 8488.5, "CHF 8,488.50", text)
+    assert not labels.verified("repair_quote", "total", 9763.5, "CHF 9,763.50", text)
+    assert omni._shown("CHF 8,488.50", text) and has(text, "Total of the quote")
+    assert not labels.verified("repair_quote", "total", 8488.5, "CHF 8,488.50", text)
 
 
 # ====================================== names and numbers: none from the kit or N1
