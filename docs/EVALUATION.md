@@ -597,3 +597,33 @@ The fix of the safety check N1 of #20: a value in the wrong field must not pass 
 - **In git (CI, no key):** `tests/test_n1_replay.py` and `tests/test_evaluation_safety.py` read the saved N1 answers of 2026-11-19 through a stub of the model.
 - **A live measure:** `cd backend && uv run --env-file ../.env python -m app.docintel.evaluate --reader omni --runs 3 --set n1 --omni prompt=v1` (without `--set` for the kit).
 - **Not in git:** the paired runner and the raw answers of 2026-11-25, in `backend/.dev-data/issue-125/live/` on Nikola's machine (see `EVALUATION-ISSUE-125.md`, section 8).
+
+## One call per page or per document (issue #126)
+
+Measured on 2026-11-26 on MP1: 8 mock documents of 2 or 3 pages (`data/mock/mp1/`, `--set mp1`, not in the kit), 3 runs per scope, the settings of #18. **Result: the default stays one call per page.** One call per document (`--omni scope=document`) is an experiment and it is off. The method, the rules, the table per document and the limits are in [`EVALUATION-ISSUE-126.md`](EVALUATION-ISSUE-126.md).
+
+- **Safety, the most important result:** the document scope stored one wrong value at 0.9 in each of its 3 runs. The page scope stored none.
+- **Accuracy:** 72.4 % against 80.0 % is a gain of 2.67 fields per run on 8 documents. The page scope alone moves by 3 fields between its runs, so the gain is inside the noise.
+- **Cost:** 41 % fewer requests gave 11 % less time and 7.5 % fewer tokens.
+- **Verdict by the rules of "How a variant was judged" above: the control (one call per page) stays.** Not met: rule 1 (the gain is 2.67, the rule asks for 3), rule 3a (12 wrong amounts or dates in the 3 document runs, all at 0.5; the page scope has 16) and rule 3e (not every line item of the text PDFs is right). The other seven rules are met.
+
+| Measure | One call per page | One call per document |
+|---|---|---|
+| Right fields per run, of 35 | 25, 27, 24 | 28, 28, 28 |
+| Field accuracy | 72.4 % (76 of 105) | 80.0 % (84 of 105) |
+| **Wrong values at >= 0.8 per run** | 0, 0, 0 | **1, 1, 1** |
+| Source page right, of the values stored | 79 of 99 | 90 of 102 |
+| the same, on the 2 scans | 16 of 21 | 12 of 21 |
+| Line items right per run, text PDFs, of 35 | 23, 25, 25 | 28, 23, 29 |
+| Requests per run | 27 | 16 (-41 %) |
+| Seconds per document | 10.44 | 9.29 (-11 %) |
+| Tokens per run, prompt + completion | 74,589 | 69,010 (-7.5 %) |
+
+Risks of the document scope (it is off, so nothing is fixed):
+
+- One call that fails, or is cut so that its JSON does not close, gives no field for every page, and the reader has no mark for it. The routing sends a document with a type and no field to a handler since D85.
+- A value copied into every page block hides a conflict between pages: this gave the wrong value at 0.9.
+- `MAX_TOKENS` is 2,048 for up to 10 pages; a document of two pages used 69 % of it.
+- On a scan the page of a field is the claim of the model: 12 of 21 right against 16 of 21.
+
+Limits: 8 mock documents from one generator, 3 runs on one day, one prompt; each finding rests on 1 to 3 documents. The raw answers and the runner of the experiment are not in git (`backend/.dev-data/issue-126/` on Nikola's machine).
