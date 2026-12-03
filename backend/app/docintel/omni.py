@@ -577,6 +577,21 @@ def _json(content: str | None, pairs: Callable[[list[Any]], Any] | None = None) 
         return None
 
 
+def _once(content: str | None) -> dict[str, Any] | None:
+    """The object of an answer, or None when it is no object or when it gives one
+    of its own keys twice: Python would keep the last one with no warning (which
+    type, which page is it?). A key twice inside a part of it does not count."""
+    twice: list[bool] = []
+
+    def unique(found: list[Any]) -> dict[Any, Any]:
+        twice.append(len({key for key, _ in found}) != len(found))
+        return dict(found)
+
+    answer = _json(content, unique)
+    # the outer object comes last
+    return answer if isinstance(answer, dict) and not twice[-1] else None
+
+
 def _blocks(content: str | None, count: int) -> tuple[list[Any], bool]:
     """The block of each of the `count` pages of a document answer (issue #126), in
     page order, and whether the answer names these pages and nothing else.
@@ -587,14 +602,8 @@ def _blocks(content: str | None, count: int) -> tuple[list[Any], bool]:
     page and makes the answer incomplete. No page number is made up, moved into the
     range or guessed. An answer that is not an object, or that gives one page key
     twice (which of the two is the page?), gives no block at all."""
-    twice: list[bool] = []
-
-    def unique(found: list[Any]) -> dict[Any, Any]:
-        twice.append(len({key for key, _ in found}) != len(found))
-        return dict(found)
-
-    answer = _json(content, unique)
-    if not isinstance(answer, dict) or twice[-1]:  # the outer object comes last
+    answer = _once(content)
+    if answer is None:
         return [None] * count, False
     names = [f"page_{n}" for n in range(1, count + 1)]
     return [answer.get(name) for name in names], set(answer) == set(names)
@@ -780,11 +789,11 @@ class OmniReader:
         s = self.settings
         if s.combined:
             prompt = combined_prompt(s.classify_prompt, _length(data))
-            answer = _json(self._post(prompt, found[0], combined_schema()))
+            answer = _once(self._post(prompt, found[0], combined_schema()))
         else:
             prompt = QUESTION + ONE_TYPE + KINDS[s.classify_prompt]
-            answer = _json(self._post(prompt, found[0], CLASSIFY_SCHEMA))
-        kind = answer.get("document_type") if isinstance(answer, dict) else None
+            answer = _once(self._post(prompt, found[0], CLASSIFY_SCHEMA))
+        kind = answer.get("document_type") if answer else None
         if not isinstance(kind, str) or kind not in KNOWN:
             self.last_classify = "failed"
             return DocumentType.unknown.value

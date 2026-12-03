@@ -107,6 +107,19 @@ def test_classify_says_how_it_ended(replies: list[Any], kind: str, ended: str) -
     assert r.last_classify == ended
 
 
+@pytest.mark.parametrize("combined", [False, True])
+def test_an_answer_that_names_a_key_twice_is_a_failure(combined: bool) -> None:
+    """Python keeps the last of two keys with no warning: which type is it? The rule
+    of `_blocks` (#126). A key twice inside `snippets` (seen live) is still read."""
+    twice = '{"document_type": "receipt", "document_type": "booking_confirmation"}'
+    r = reader(Stub(twice), combined=combined)
+    assert r.classify(doc(), BOOKING.read_bytes()) == "unknown"
+    assert r.last_classify == "failed" and r._types == {} and not r._first
+    inner = '"snippets": {"total": "x", "total": "y", '
+    r = reader(Stub(json.dumps(both()).replace('"snippets": {', inner)), combined=True)
+    assert names(r.extract(doc(), BOOKING.read_bytes(), "travel")) == ALL_FOUR
+
+
 def test_classify_says_unreadable_with_no_request_and_answer_from_the_cache() -> None:
     stub = Stub(ANSWER)
     r = reader(stub)
