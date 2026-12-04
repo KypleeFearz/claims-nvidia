@@ -193,6 +193,7 @@ Can a deterministic check after the model calls make the default abstain? An off
 - **No scan and no photo in C1.** How the reader classifies a scan of a document that is no claim document is not measured.
 - **The evaluation reads documents.** It runs no claim, no routing and no payment.
 - **"Wrong" follows the answer key and the exact comparison of the harness.** "Gastroenteritis with fever" is wrong for "illness".
+- **No live run after the runs of 2026-12-01.** The numbers are those of commit `f9ac38d`. Two changes came after: the correction of a key given twice (below "A correction after the runs") and the PDFium lock of #134. Tests and an offline replay cover the first; the tests of #134 cover the second. No request was sent with the code of this pull request.
 - **The live numbers cannot be made again from git alone.** The run reports, the HTTP logs and the runner are local files. A new live run will give other numbers: the hosted model changes.
 
 ## Open problems (outside this issue)
@@ -206,7 +207,7 @@ Each point was reproduced offline on this code. None is solved here: each needs 
 3. **A wrong type can fill the place of a required document** (the menu above).
 4. **Wrong texts at 0.9.** The four category fields have no check. The `provider` and the `customer_name` pass with the address added to the name (14 readings in A and B). Issue #132 is about a wrong role label ("Doctor:", "Bill to:"): it covers none of these.
 5. **Right values that the reader does not store.** The model often gives the right value with a snippet that the check of the source refuses (another key, "3200.00" for "3,200.00"). In a replay of the saved answers, three small corrections of the snippet (its key, its outer characters, the form of a number) stored 21 more right kit fields for A (269 to 290 of 396), with 3 more wrong values below 0.8 and none at 0.8 or more. This is development evidence, and it changes a rule of D80, so it needs its own issue.
-6. **The PDF renderer is not safe for two threads** (issue #133).
+6. **The PDF renderer was not safe for two threads** (issue #133). Pull request #134 corrected it: every PDFium call now holds one lock, and the model call is outside it. This branch holds that correction through the merge of `main`. The reader as a whole is still not safe for several threads (see "The combined call", point 4).
 
 ## How to reproduce
 
