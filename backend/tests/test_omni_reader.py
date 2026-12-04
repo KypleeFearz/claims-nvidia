@@ -6,6 +6,7 @@ The mock documents are rendered for real by pypdfium2.
 
 import base64
 import json
+from collections import Counter
 from collections.abc import Iterator
 from io import BytesIO
 from pathlib import Path
@@ -760,6 +761,44 @@ def test_a_pdf_longer_than_the_limit_is_read_in_part_and_given_to_a_person(
     assert names(out) == ALL_FOUR
     assert all(f.confidence < LOW_CONFIDENCE for f in out.fields)
     assert out.line_items == []
+
+
+def test_every_pdfium_call_holds_the_one_lock_of_the_process(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """PDFium is not safe for two threads at the same time, also not for two
+    documents (pypdfium2, "Incompatibility with Threading"): two renders at the same
+    moment stopped the process or gave a wrong page image. With no thread and no
+    chance: every PDFium function is called while the lock is held, and what was
+    opened is closed before the lock is free."""
+    lock = omni.PDFIUM
+    calls: Counter[str] = Counter()
+    free: list[str] = []  # the calls made while the lock was not held
+
+    def watched(name: str, function: Any) -> Any:
+        def call(*args: Any) -> Any:
+            calls[name] += 1
+            if not lock.locked():
+                free.append(name)
+            return function(*args)
+
+        return call
+
+    for name, function in vars(pdfium.raw).items():
+        is_function = callable(function) and not isinstance(function, type)
+        if name.startswith("FPDF") and is_function:  # FPDF_LoadPage, not a struct
+            monkeypatch.setattr(pdfium.raw, name, watched(name, function))
+
+    data = copies(2)
+    assert len(pages(data)) == 2 and omni._length(data) == 2
+    with pytest.raises(pdfium.PdfiumError):
+        omni._length(b"%PDF- not a document")
+    assert not lock.locked()  # also after an error inside the lock
+
+    assert free == []
+    assert calls["FPDF_ClosePage"] == calls["FPDF_LoadPage"] > 0
+    assert calls["FPDFBitmap_Destroy"] == calls["FPDF_RenderPageBitmap"] == 2
+    assert calls["FPDF_CloseDocument"] == 2
 
 
 def test_a_huge_page_is_sent_whole_and_scaled_down_to_the_pixel_limit() -> None:

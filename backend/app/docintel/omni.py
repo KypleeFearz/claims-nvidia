@@ -15,6 +15,7 @@ import logging
 import math
 import os
 import re
+import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable
@@ -60,6 +61,12 @@ KNOWN = {t.value for t in DocumentType}
 VERIFIED = 0.9  # the snippet is on the text layer of the page and holds the value
 UNVERIFIED = 0.5  # no text layer: only the model says where the value is
 MAX_SNIPPET = 120  # characters; a longer "snippet" (a paragraph) proves nothing
+# PDFium is not safe for two threads at the same time, also not for two documents
+# (pypdfium2, "Incompatibility with Threading"): two renders at the same moment
+# stopped the process or gave a wrong page image. Every PDFium call holds this lock,
+# from the open of a document to its close. The model call is not under it. It does
+# not make the reader safe for threads as a whole.
+PDFIUM = threading.Lock()
 # unknown has no schema; the description of a damage photo is issue #25
 NOTHING_TO_READ = {DocumentType.unknown, DocumentType.damage_photo}
 EXTRACT = """Read the whole image. It is page {page} of {pages} of a {kind}.
@@ -516,20 +523,22 @@ def pages(data: bytes, first: int | None = None, dpi: int = DPI) -> list[Page]:
         if mime == "application/pdf":
             pdf_pages = islice(PdfReader(BytesIO(data)).pages, first)
             texts = [p.extract_text() or "" for p in pdf_pages]
-            pdf = pdfium.PdfDocument(data)
-            try:
-                found = []
-                for i in range(min(len(pdf), first)):
-                    width, height = pdf[i].get_size()  # points
-                    scale = dpi / 72 * _fit(width * dpi / 72, height * dpi / 72)
-                    image = pdf[i].render(scale=scale).to_pil()
-                    png = BytesIO()
-                    image.save(png, "PNG")
-                    text = texts[i] if i < len(texts) else ""
-                    found.append(Page(png.getvalue(), "image/png", image.size, text))
-                return found
-            finally:
-                pdf.close()
+            with PDFIUM:
+                pdf = pdfium.PdfDocument(data)
+                try:
+                    found = []
+                    for i in range(min(len(pdf), first)):
+                        width, height = pdf[i].get_size()  # points
+                        scale = dpi / 72 * _fit(width * dpi / 72, height * dpi / 72)
+                        image = pdf[i].render(scale=scale).to_pil()
+                        png = BytesIO()
+                        image.save(png, "PNG")
+                        text = texts[i] if i < len(texts) else ""
+                        page = Page(png.getvalue(), "image/png", image.size, text)
+                        found.append(page)
+                    return found
+                finally:
+                    pdf.close()
         if mime is not None:
             with Image.open(BytesIO(data)) as image:
                 size = image.size
@@ -552,11 +561,12 @@ def _length(data: bytes) -> int:
     """The number of pages of a document that `pages` could read."""
     if not data.startswith(b"%PDF-"):
         return 1
-    pdf = pdfium.PdfDocument(data)
-    try:
-        return len(pdf)
-    finally:
-        pdf.close()
+    with PDFIUM:
+        pdf = pdfium.PdfDocument(data)
+        try:
+            return len(pdf)
+        finally:
+            pdf.close()
 
 
 def _json(content: str | None, pairs: Callable[[list[Any]], Any] | None = None) -> Any:
