@@ -9,7 +9,7 @@ The short text is in [`EVALUATION.md`](EVALUATION.md), section "Classification w
 - **The default does not meet one aim of the issue.** A document that is no claim document must give `unknown`. The default gives `unknown` in 5 of 12 cases (4 documents, 3 runs). It reads a price list as a repair quote in 3 of 3 runs and stores 5 line items each time. This is a known limit, not a solved problem.
 - **Look-alike pairs are not the problem.** Invoice against quote and medical invoice against medical report: 0 errors in the 201 cases of A, B and C together.
 - **One call or two.** One call that gives the type and reads page 1 (`combined=on`, with the prompt `v2`) used 47 % fewer requests and 34 % less time on the kit, and it gave `unknown` in 12 of 12 cases. It also used 23 % more tokens, lost the type of one document when its answer was cut, and failed 4 of the 8 rules written before the runs. It stays an experiment that is off.
-- **The measured gain in right fields is not proven.** The combined call read 314 of 396 kit fields against 269 for the default. But the same default requests read 341 of 396 six days before. The difference between the two days (24 fields per run) is larger than the gain (15 fields per run).
+- **The measured gain in right fields is not proven.** The combined call read 314 of 396 kit fields against 269 for the default. But the same default settings read 341 of 396 six days before. The difference between the two days (24 fields per run) is larger than the gain (15 fields per run).
 
 ## What the code does now
 
@@ -103,7 +103,7 @@ Per run, in the order of the runs.
 
 - Every right line item of the kit is on a clean document (53 lines). No line of a scan or a photo is stored: nothing can confirm it.
 - **The wrong values at 0.8 or more are all texts.** In every run of A, B and C: `cause` of the medical certificate, `diagnosis` of the two medical reports and `offence` of the police report. The model gives the words of the page ("gastroenteritis with fever") where the answer key holds the category ("illness"). These four category fields are outside the label checks of #125 (D83). A and B also store the `provider` of the two medical invoices wrong (5 and 6 times in 6 document runs) and, one time each, the `customer_name` of two repair documents.
-- **Day against day.** On 2026-11-25 the default read 341 of 396 kit fields (the "after" column of #125). On 2026-12-01 the same requests read 269. On the same day, the three runs of A moved between 87 and 94. So a difference of 15 fields per run between two configurations on one day is not a proof.
+- **Day against day.** On 2026-11-25 the default read 341 of 396 kit fields (the "after" column of #125). On 2026-12-01 the same settings read 269. The two days ran on two machines, and a PDF page rendered on them gives two different images: issue #137 separates the model from the rendering. On the same day, the three runs of A moved between 87 and 94. So a difference of 15 fields per run between two configurations on one day is not a proof.
 
 ## Requests, time and tokens
 

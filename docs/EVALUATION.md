@@ -653,7 +653,7 @@ Measured on 2026-12-01 on the kit (35 documents), on C1 (12 mock documents in `d
 | Kit, prompt + completion tokens | 497,618 | 528,335 | 612,338 (+23 %) |
 
 - **Rules not met:** B3 (9 of 12 `unknown`), B7 (2 fields stored for the menu) and B8 (line items); C1 (one photo that B names is lost), C2 (one classification failed: the combined answer was cut and the type was lost with it), C5 (line items) and C7 by the strict count.
-- **The gain in right fields of C is not proven.** The same default requests read 341 of 396 kit fields on 2026-11-25 and 269 on 2026-12-01. That difference (24 fields per run) is larger than the gain of C against A on one day (15 fields per run). A alone moved between 87 and 94.
+- **The gain in right fields of C is not proven.** The same default settings read 341 of 396 kit fields on 2026-11-25 and 269 on 2026-12-01 (issue #137). That difference (24 fields per run) is larger than the gain of C against A on one day (15 fields per run). A alone moved between 87 and 94.
 - **Fewer requests are not fewer tokens:** the combined prompt holds the schema of every type.
 - **The wrong values at 0.8 or more are all texts:** the four category fields (`cause`, `diagnosis` twice, `offence`) in every run, and for A and B also the `provider` of two medical invoices.
 - **One correction after the runs:** an answer of `classify` that names a key twice is a failure, not the last of the two types. The 750 saved answers, read again offline through the corrected reader, give the saved result for 477 of 477 document reads.
