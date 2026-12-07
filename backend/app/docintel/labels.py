@@ -8,13 +8,14 @@ evidence gives False: the reader keeps the value and its source and stores it at
 UNVERIFIED, so a person looks at it. Nothing is dropped and no value is changed.
 
 Scope. Identifiers, dates and amounts need a label. The provider and the person
-fields have NO label check: only the form of the name is read. A provider must not
-read as one person, and a person field must not read as a company. So a doctor can
-pass as the patient, and a patient or an insurer as the provider. Free text fields
-(cause, diagnosis, offence, item_description, damage_description) and the lines are
-OUT of scope: they are never downgraded here and never claimed as verified by
-meaning. The same holds for repair_company, merchant and airline (a sole trader is
-a legitimate company).
+fields need no label: the form of the name is read. A provider must not read as one
+person, and a person field must not read as a company. The label of another role
+directly in front of the value gives False (issue #132): "Doctor:" for patient_name,
+"Patient:" or "Insurer:" for the provider, "Bill to:" for an identifier. Free text
+fields (cause, diagnosis, offence, item_description, damage_description) and the
+lines are OUT of scope: they are never downgraded here and never claimed as
+verified by meaning. The same holds for repair_company, merchant and airline (a
+sole trader is a legitimate company).
 
 The words are general business vocabulary in English, never the words of one
 document. The 44 mock documents are in English, so no document measures another
@@ -36,6 +37,11 @@ Known limits (each one gives 0.5 or keeps today's behaviour; none drops a value)
   field. A bare snippet gets 0.5 when the same text also stands under a label of
   something else (a veto); an unknown label there does not block it.
 - A scan or a photo has no text layer: nothing is checked, the reader gives 0.5.
+- The roles know the words "doctor", "physician", "dentist", "patient" and "insurer"
+  only: a name under "Insured:", "Insurance:" or "Policyholder:" keeps today's
+  behaviour. So does a name with other text between the role label and the name
+  ("Patient: Mrs. Anna Keller"), and a part of a name ("Muster" for "Doctor: Dr. Eva
+  Muster"). customer_name and traveller_name have no role check.
 """
 
 import re
@@ -228,6 +234,10 @@ _ID_TECHNICAL: Final[tuple[str, ...]] = (
     r"tracking",
     r"bag tag",
 )
+# The label of the recipient ("Bill to:", or the heading "Invoiced to"): what follows
+# is the customer, never the number of the document (issue #132). Not a sentence
+# ("Invoice to be paid").
+_ID_RECIPIENT: Final[tuple[str, ...]] = (r"(?:bill(?:ed)?|invoiced?) to(?:\s*:|$)",)
 # Words of a document that no party owns: a veto as a label, but not a party
 # between a keyword and its value (`_PARTY`).
 _GENERIC_WORDS: Final[tuple[str, ...]] = (
@@ -266,7 +276,8 @@ def _id_rules(own: tuple[str, ...]) -> _Rules:
     # "Customer service"), not inside a sentence ("Thank you for your order").
     natural = others + _ID_OTHER + _GENERIC_WORDS
     ends = tuple(f"(?:{w})$" for w in natural)
-    return _rules(mine, _ID_TECHNICAL + tuple(_labelled(w) for w in natural), ends)
+    labelled = tuple(_labelled(w) for w in natural)
+    return _rules(mine, _ID_TECHNICAL + _ID_RECIPIENT + labelled, ends)
 
 
 # Dates. Words that are never a document date or an event date.
@@ -712,17 +723,20 @@ def _is_cut(after: str) -> bool:
 
 
 def _labels(
-    snippet: str, value: object, text: str, cut: bool = False
+    snippet: str, value: object, text: str, cut: bool = False, titles: bool = False
 ) -> list[tuple[str, str]]:
     """(label, the rest of the line) of the value at each place where the snippet is
     on the page. The label is "" when text sticks to the value ("mail@x.example",
     "A-4471"): that text is part of a word, not a label. With `cut` (identifiers) the
-    same holds for text that sticks behind it ("4471-A", "4471/2")."""
+    same holds for text that sticks behind it ("4471-A", "4471/2"). With `titles`
+    (names) a personal title in front of the value ("Dr. med.") is not the label."""
     start_in, end_in = _value_span(snippet, value)
     pre, rest = snippet[:start_in], snippet[end_in:]
     places = []
     for start, end in _occurrences(snippet, text):
         context = text[:start] + pre
+        if titles:
+            context = _TITLE_BEFORE.sub("", context)
         glued = bool(context) and (context[-1].isalnum() or context[-1] in "@/\\_-")
         glued = glued or (cut and _is_cut(rest[:2] if rest else text[end : end + 2]))
         label = "" if glued else _label_before(context)
@@ -963,6 +977,44 @@ def _person(value: str) -> bool:
     return not _names_organisation(value)
 
 
+# Roles (issue #132). A name directly behind the label of another role is not the
+# value of the field: a doctor is not the patient, a patient or an insurer is not the
+# provider. Only a personal title may stand between the label and the name
+# ("Doctor: Dr. med. Corina Muster"): other text there makes the label the label of
+# that text, not of the name ("Patient: Anna Keller   Praxis am Lindenhof").
+_TITLE_BEFORE = re.compile(
+    rf"(?:(?<![^\W\d_])(?:{'|'.join(sorted(_TITLES - {'doctor'}))})\.?[ \t]+)+$", re.I
+)
+_DOCTOR = (r"doctors?", r"physicians?", r"dentist\w*")
+_PATIENT = (r"patient\w*",)
+_INSURER = (r"insurers?",)
+
+
+def _role_rules(words: tuple[str, ...]) -> _Rules:
+    """The role word ends the label: with a colon ("Doctor:", "Patient's name:") or
+    as a heading of 1-2 words ("Treating physician"). A role word inside a title or
+    a sentence is not a label ("Direct to insurer")."""
+    named = tuple(rf"(?:{w})(?:['\u2019]s)?(?: name)?" for w in words)
+    return _rules((), tuple(rf"{w}\s*:$" for w in named), tuple(f"{w}$" for w in named))
+
+
+_ROLES: Final[dict[str, _Rules]] = {
+    "patient_name": _role_rules(_DOCTOR),
+    "provider": _role_rules(_PATIENT + _INSURER),
+}
+
+
+def _other_role(name: str, value: str, snippet: str, text: str) -> bool:
+    """True when the label of another role stands directly in front of the value, at
+    one place or more where the snippet is on the page. Only patient_name and
+    provider have such rules."""
+    rules = _ROLES.get(name)
+    return rules is not None and any(
+        _verdict(rules, label) == VETO
+        for label, _ in _labels(snippet, value, text, titles=True)
+    )
+
+
 # ------------------------------------------------------------------------ verified
 
 
@@ -978,6 +1030,8 @@ def verified(
     kind = SAFEGUARDED.get(name)
     if kind is None:
         return True
+    if _other_role(name, str(value), snippet, text):
+        return False
     if kind == "person":
         return _person(str(value))
     if kind == "organisation":

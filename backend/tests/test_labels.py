@@ -1226,3 +1226,125 @@ def test_the_source_of_labels_is_ascii() -> None:
     source = path.read_bytes().decode("utf-8")
     bad = [(i, c) for i, c in enumerate(source) if ord(c) > 127]
     assert not bad, bad[:5]
+
+
+# ---------------------------------------------------------- roles (issue #132)
+# A name or a number behind the label of another role gets 0.5. `verified` only says
+# True (0.9) or False (0.5): the reader keeps the value and its source in both cases.
+
+MEDICAL = (
+    "Praxis am Lindenhof\nLindenhofweg 4, 8001 Zurich\nMedical invoice\n"
+    "Invoice no.: R-2026-0412\n"
+    "Bill to: K-77310\n"
+    "Policy ref: P-55120\n"
+    "Patient: Mauro Tresch\n"
+    "Doctor: Dr. med. Corina Tschudi\n"
+    "Insurer: Helvia Versicherung AG\n"
+)
+
+
+def role(name: str, value: str, snippet: str = "", text: str = MEDICAL) -> bool:
+    return verified("medical_invoice", name, value, snippet or value, text)
+
+
+# The four rows of the table of the issue.
+
+
+def test_a_doctor_is_not_the_patient() -> None:
+    assert not role("patient_name", "Dr. med. Corina Tschudi")
+    assert not role("patient_name", "Corina Tschudi", "Doctor: Dr. med. Corina Tschudi")
+
+
+def test_a_patient_is_not_the_provider() -> None:
+    assert not role("provider", "Mauro Tresch")
+    assert not role("provider", "Mauro Tresch", "Patient: Mauro Tresch")
+    assert not role("provider", "Mauro Tresch", text="Patient's name: Mauro Tresch\n")
+
+
+def test_an_insurer_is_not_the_provider() -> None:
+    assert not role("provider", "Helvia Versicherung AG")
+    assert not role(
+        "provider", "Helvia Versicherung AG", "Insurer: Helvia Versicherung AG"
+    )
+
+
+def test_a_number_under_bill_to_is_not_the_invoice_number() -> None:
+    assert not role("invoice_number", "K-77310")
+    assert not role("invoice_number", "K-77310", "Bill to: K-77310")
+    assert not role("invoice_number", "K-77310", text="Invoice to\nK-77310\n")
+
+
+# The right values keep 0.9, on the same page as the other roles.
+
+
+def test_the_patient_under_the_patient_label_is_kept() -> None:
+    assert role("patient_name", "Mauro Tresch")
+    assert role("patient_name", "Mauro Tresch", "Patient: Mauro Tresch")
+
+
+def test_the_provider_in_the_letterhead_is_kept() -> None:
+    assert role("provider", "Praxis am Lindenhof")
+
+
+def test_the_invoice_number_under_its_label_is_kept() -> None:
+    assert role("invoice_number", "R-2026-0412")
+    assert role("invoice_number", "R-2026-0412", "Invoice no.: R-2026-0412")
+    # a sentence is not the label of the recipient
+    assert role(
+        "invoice_number", "R-2026-0412", text="Invoice to be paid\nR-2026-0412\n"
+    )
+
+
+def test_a_policy_reference_is_not_the_invoice_number() -> None:
+    """Already 0.5 before this issue: the test locks it."""
+    assert not role("invoice_number", "P-55120")
+    assert not role("invoice_number", "P-55120", "Policy ref: P-55120")
+    assert not role("invoice_number", "P-55120", text="Policy ref.\nP-55120\n")
+
+
+# Layouts, and pages with several persons.
+
+PRAXIS = "Praxis am Lindenhof"
+DOCTOR = "Dr. med. Corina Tschudi"
+
+
+def test_a_role_label_on_the_line_above_counts() -> None:
+    text = f"Patient:\nMauro Tresch\nTreating physician\n{DOCTOR}\n"
+    assert role("patient_name", "Mauro Tresch", text=text)
+    assert not role("provider", "Mauro Tresch", text=text)
+    assert not role("patient_name", DOCTOR, text=text)
+    # the title between the label and the name is not the label
+    assert not role("patient_name", "Corina Tschudi", text=text)
+    assert not role("patient_name", "Corina Tschudi", text="Doctor\nCorina Tschudi\n")
+
+
+def test_only_the_label_directly_in_front_of_the_name_counts() -> None:
+    text = f"Doctor: {DOCTOR} Patient: Mauro Tresch\n"
+    assert role("patient_name", "Mauro Tresch", text=text)
+    assert not role("patient_name", DOCTOR, text=text)
+    # two columns on one line: the label belongs to the name next to it
+    assert role("provider", PRAXIS, text=f"Patient: Mauro Tresch   {PRAXIS}\n")
+    assert role(
+        "patient_name", "Mauro Tresch", text=f"Doctor: {DOCTOR}   Mauro Tresch\n"
+    )
+
+
+def test_a_role_word_in_a_title_or_a_sentence_is_not_a_label() -> None:
+    assert role("provider", PRAXIS, text=f"Direct to insurer\n{PRAXIS}\n")
+    assert role("provider", PRAXIS, text=f"Patient invoice from {PRAXIS}\n")
+    sentence = "The doctor examined the patient Anna Keller\n"
+    assert role("patient_name", "Anna Keller", text=sentence)
+
+
+def test_a_repeated_name_follows_its_labels() -> None:
+    twice = "Mauro Tresch\nSeeweg 2\n" + MEDICAL  # the address, then "Patient:"
+    assert role("patient_name", "Mauro Tresch", text=twice)
+    both = "Patient: Corina Tschudi\nDoctor: Corina Tschudi\n"
+    assert not role("patient_name", "Corina Tschudi", text=both)  # one place vetoes
+    assert role("patient_name", "Corina Tschudi", "Patient: Corina Tschudi", both)
+
+
+def test_the_role_check_keeps_the_older_rules() -> None:
+    assert not role("patient_name", PRAXIS)  # a company is not a person
+    assert not role("provider", DOCTOR)  # a doctor is not a provider
+    assert role("provider", "Dr. Muster AG", text="Doctor:\nDr. Muster AG\n")
