@@ -40,14 +40,25 @@ Known limits (each one gives 0.5 or keeps today's behaviour; none drops a value)
 - The roles know the words "doctor", "physician", "dentist", "patient" and "insurer"
   only: a name under "Insured:", "Insurance:" or "Policyholder:" keeps today's
   behaviour. So does a name with other text between the role label and the name
-  ("Patient: Mrs. Anna Keller"), and a part of a name ("Muster" for "Doctor: Dr. Eva
-  Muster"). customer_name and traveller_name have no role check.
+  ("Patient: Madam Anna Keller"; "Mr", "Mrs", "Ms", "Miss" and "Mx" are read as a
+  title), and a part of a name ("Muster" for "Doctor: Dr. Eva Muster").
+  customer_name and traveller_name have no role check.
+- A column of labels (two or more lines that end with a colon, of any length, the
+  values below): when the label of the field itself is one of them ("Provider:",
+  then "Patient:"), the role check says nothing, as before issue #132. So a patient
+  under "Provider:" (empty) and "Patient:" keeps 0.9 as a provider, and a doctor
+  under "Patient:" (empty) and "Doctor:" keeps 0.9 as a patient. When the own label
+  is not in the column, or under a row of headings ("Provider   Patient",
+  "Provider:   Patient:"), the last label decides: a right provider can get 0.5.
+- A salutation of two words ("Dear patient,") is not a role label; "Hello patient,"
+  is read as one.
 """
 
 import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import date
+from itertools import takewhile
 from typing import Final
 
 # field -> kind. The only fields that are checked; every other field is out of scope.
@@ -723,23 +734,29 @@ def _is_cut(after: str) -> bool:
 
 
 def _labels(
-    snippet: str, value: object, text: str, cut: bool = False, titles: bool = False
+    snippet: str,
+    value: object,
+    text: str,
+    cut: bool = False,
+    role: _Rules | None = None,
 ) -> list[tuple[str, str]]:
     """(label, the rest of the line) of the value at each place where the snippet is
     on the page. The label is "" when text sticks to the value ("mail@x.example",
     "A-4471"): that text is part of a word, not a label. With `cut` (identifiers) the
-    same holds for text that sticks behind it ("4471-A", "4471/2"). With `titles`
-    (names) a personal title in front of the value ("Dr. med.") is not the label."""
+    same holds for text that sticks behind it ("4471-A", "4471/2"). With `role`
+    (the role check of a name) a title in front of the value ("Dr. med.", "Mrs.") is
+    not the label, and the label is "" in a column of labels (`_label_column`)."""
     start_in, end_in = _value_span(snippet, value)
     pre, rest = snippet[:start_in], snippet[end_in:]
     places = []
     for start, end in _occurrences(snippet, text):
         context = text[:start] + pre
-        if titles:
+        if role is not None:
             context = _TITLE_BEFORE.sub("", context)
         glued = bool(context) and (context[-1].isalnum() or context[-1] in "@/\\_-")
         glued = glued or (cut and _is_cut(rest[:2] if rest else text[end : end + 2]))
-        label = "" if glued else _label_before(context)
+        unknown = glued or (role is not None and _label_column(context, role))
+        label = "" if unknown else _label_before(context)
         places.append((label, text[end : end + 30].split("\n")[0]))
     return places
 
@@ -979,29 +996,58 @@ def _person(value: str) -> bool:
 
 # Roles (issue #132). A name directly behind the label of another role is not the
 # value of the field: a doctor is not the patient, a patient or an insurer is not the
-# provider. Only a personal title may stand between the label and the name
-# ("Doctor: Dr. med. Corina Muster"): other text there makes the label the label of
-# that text, not of the name ("Patient: Anna Keller   Praxis am Lindenhof").
+# provider. Only a title or a form of address may stand between the label and the
+# name ("Doctor: Dr. med. Corina Muster", "Patient: Mrs. Anna Keller"): other text
+# there makes the label the label of that text, not of the name ("Patient: Anna
+# Keller   Praxis am Lindenhof").
+_BEFORE_A_NAME = sorted((_TITLES - {"doctor"}) | {"mr", "mrs", "ms", "miss", "mx"})
 _TITLE_BEFORE = re.compile(
-    rf"(?:(?<![^\W\d_])(?:{'|'.join(sorted(_TITLES - {'doctor'}))})\.?[ \t]+)+$", re.I
+    rf"(?:(?<![^\W\d_])(?:{'|'.join(_BEFORE_A_NAME)})\.?[ \t]+)+$", re.I
 )
+# "Dear patient," alone is no label of the text after it. With more text behind it
+# ("Dear Mr. Muster, Patient:", "Dear Sir Patient:") the label counts.
+_SALUTATION = re.compile(r"dear \w+:?")
 _DOCTOR = (r"doctors?", r"physicians?", r"dentist\w*")
 _PATIENT = (r"patient\w*",)
 _INSURER = (r"insurers?",)
+_PROVIDER = (r"provider", r"practice", r"clinic", r"hospital")
 
 
-def _role_rules(words: tuple[str, ...]) -> _Rules:
-    """The role word ends the label: with a colon ("Doctor:", "Patient's name:") or
-    as a heading of 1-2 words ("Treating physician"). A role word inside a title or
-    a sentence is not a label ("Direct to insurer")."""
-    named = tuple(rf"(?:{w})(?:['\u2019]s)?(?: name)?" for w in words)
-    return _rules((), tuple(rf"{w}\s*:$" for w in named), tuple(f"{w}$" for w in named))
+def _role_rules(own: tuple[str, ...], others: tuple[str, ...]) -> _Rules:
+    """A role word ends the label, with a colon ("Doctor:", "Patient's name:"). The
+    word of another role is a veto, also as a heading of 1-2 words ("Treating
+    physician"); the word of the field itself is a match (read by `_label_column`
+    only). A role word inside a title or a sentence is not a label ("Direct to
+    insurer")."""
+    form = r"(?:{})(?:['\u2019]s)?(?: name)?"
+    mine = tuple(form.format(w) for w in own)
+    theirs = tuple(form.format(w) for w in others)
+    return _rules(
+        tuple(rf"{w}\s*:$" for w in mine),
+        tuple(rf"{w}\s*:$" for w in theirs),
+        tuple(f"{w}$" for w in theirs),
+    )
 
 
 _ROLES: Final[dict[str, _Rules]] = {
-    "patient_name": _role_rules(_DOCTOR),
-    "provider": _role_rules(_PATIENT + _INSURER),
+    "patient_name": _role_rules(_PATIENT, _DOCTOR),
+    "provider": _role_rules(_PROVIDER, _PATIENT + _INSURER),
 }
+
+
+def _label_column(context: str, role: _Rules) -> bool:
+    """The value starts a line under two or more lines that end with a colon, and
+    one of them is the label of the field itself ("Provider:", then "Patient:"): a
+    column of labels with the values below. The value can be the value of its own
+    label, so the label just above it does not decide."""
+    *above, line = context.split("\n")
+    lines = [text.strip() for text in reversed(above) if text.strip()]
+    column = list(takewhile(lambda text: text.endswith(":"), lines))
+    return (
+        not line.strip()
+        and len(column) > 1
+        and any(_verdict(role, label) == MATCH for label in column)
+    )
 
 
 def _other_role(name: str, value: str, snippet: str, text: str) -> bool:
@@ -1011,7 +1057,8 @@ def _other_role(name: str, value: str, snippet: str, text: str) -> bool:
     rules = _ROLES.get(name)
     return rules is not None and any(
         _verdict(rules, label) == VETO
-        for label, _ in _labels(snippet, value, text, titles=True)
+        for label, _ in _labels(snippet, value, text, role=rules)
+        if not _SALUTATION.fullmatch(_fold(label))
     )
 
 

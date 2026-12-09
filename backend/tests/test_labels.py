@@ -1348,3 +1348,42 @@ def test_the_role_check_keeps_the_older_rules() -> None:
     assert not role("patient_name", PRAXIS)  # a company is not a person
     assert not role("provider", DOCTOR)  # a doctor is not a provider
     assert role("provider", "Dr. Muster AG", text="Doctor:\nDr. Muster AG\n")
+
+
+# Three limits of the first version of #132 (2026-12-09).
+
+
+def test_a_form_of_address_does_not_hide_the_role_label() -> None:
+    """An older limit, not made by #132: 0.9 on main and in the first version."""
+    assert not role("provider", "Anna Keller", text="Patient: Mrs. Anna Keller\n")
+    assert not role("provider", "Anna Keller", text="Patient:\nMr. Anna Keller\n")
+    assert role("patient_name", "Anna Keller", text="Patient: Mrs. Anna Keller\n")
+
+
+def test_a_column_of_labels_with_the_own_label_does_not_decide_the_role() -> None:
+    """Labels with no value, then the values: the label above the first value is not
+    its label. The first version gave 0.5 to this right provider (main: 0.9)."""
+    column = f"Provider:\nPatient:\n{PRAXIS}\nMauro Tresch\n"
+    assert role("provider", PRAXIS, text=column)
+    # one label above its value still decides
+    pairs = f"{PRAXIS}\nPatient:\nMauro Tresch\nDoctor:\n{DOCTOR}\n"
+    assert not role("provider", "Mauro Tresch", text=pairs)
+    assert not role("patient_name", DOCTOR, text=pairs)
+    # and so does a column with no label of the field itself
+    assert not role("provider", "Mauro Tresch", text="Fax:\nPatient:\nMauro Tresch\n")
+    two_doctors = f"Referring doctor:\nTreating doctor:\n{DOCTOR}\n"
+    assert not role("patient_name", DOCTOR, text=two_doctors)
+    # known limit, the price of the rule: an empty own label above the role label
+    empty = "Provider:\nPatient:\nMauro Tresch\n"
+    assert role("provider", "Mauro Tresch", text=empty)
+
+
+def test_a_salutation_is_not_a_role_label() -> None:
+    """The first version gave 0.5 to this right provider (main: 0.9)."""
+    letter = f"{PRAXIS}\nDear patient,\n{PRAXIS} thanks you for your visit.\n"
+    assert role("provider", PRAXIS, text=letter)
+    assert role("patient_name", "Anna Keller", text="Dear doctor,\nAnna Keller\n")
+    # a role label behind the salutation, or a heading with the role word, counts
+    for behind in ("Dear Mr. Muster, Patient:", "Dear Sir Patient:"):
+        assert not role("provider", "Mauro Tresch", text=f"{behind} Mauro Tresch\n")
+    assert not role("provider", "Mauro Tresch", text="Patient\nMauro Tresch\n")
