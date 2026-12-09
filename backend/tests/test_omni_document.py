@@ -85,7 +85,7 @@ class Model(Stub):
         )
 
 
-def finished(content: Any, reason: str) -> httpx.Response:
+def finished(content: Any, reason: str | None) -> httpx.Response:
     """A 200 answer with this content and this finish reason."""
     text = content if isinstance(content, str) else json.dumps(content)
     choice = {"message": {"content": text}, "finish_reason": reason}

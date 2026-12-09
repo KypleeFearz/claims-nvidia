@@ -799,10 +799,13 @@ class OmniReader:
         s = self.settings
         if s.combined:
             prompt = combined_prompt(s.classify_prompt, _length(data))
-            answer = _once(self._post(prompt, found[0], combined_schema()))
+            content, cut = self._post(prompt, found[0], combined_schema())
         else:
             prompt = QUESTION + ONE_TYPE + KINDS[s.classify_prompt]
-            answer = _once(self._post(prompt, found[0], CLASSIFY_SCHEMA))
+            content, cut = self._post(prompt, found[0], CLASSIFY_SCHEMA)
+        # A cut answer (#137) is a failure, also when it names a type: nothing of
+        # it is kept, so the next call asks again.
+        answer = None if cut else _once(content)
         kind = answer.get("document_type") if answer else None
         if not isinstance(kind, str) or kind not in KNOWN:
             self.last_classify = "failed"
@@ -814,34 +817,34 @@ class OmniReader:
                 self._first.popitem(last=False)
         return kind
 
-    def _post(self, prompt: str, page: Page, schema: dict[str, Any]) -> str | None:
-        """The content of the answer to a prompt and one page image, or None."""
+    def _post(
+        self, prompt: str, page: Page, schema: dict[str, Any]
+    ) -> tuple[str | None, bool]:
+        """The content of the answer to a prompt and one page image, or None; and
+        whether the endpoint cut the answer."""
         parts = [{"type": "text", "text": prompt}, _image_part(page)]
-        return self._send(parts, schema)[0]
+        return self._send(parts, schema)
 
     def _post_document(
         self, prompt: str, sent: list[Page], pages: int, schema: dict[str, Any]
     ) -> tuple[str | None, bool]:
         """The content of the answer to a prompt and every page image of `sent`
-        (issue #126), or None; and whether the endpoint cut the answer at the token
-        limit (finish reason `length`). In front of each image, a text part names
-        its page: "Page 2 of 3:"."""
+        (issue #126), or None; and whether the endpoint cut the answer. In front of
+        each image, a text part names its page: "Page 2 of 3:"."""
         parts: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
         for number, page in enumerate(sent, 1):
             mark = PAGE_MARK.format(page=number, pages=pages)
             parts += [{"type": "text", "text": mark}, _image_part(page)]
-        content, finish = self._send(parts, schema)
-        cut = content is not None and finish == "length"
-        if cut:
-            log.warning("omni document answer cut at the token limit")
-        return content, cut
+        return self._send(parts, schema)
 
     def _send(
         self, parts: list[dict[str, Any]], schema: dict[str, Any]
-    ) -> tuple[str | None, str | None]:
-        """The content of the answer and its finish reason, or (None, None). The
-        answer must follow `schema` (`response_format`, D80). Retries a timeout, a
-        429 and a 5xx a few times with a bounded wait; any other error is final."""
+    ) -> tuple[str | None, bool]:
+        """The content of the answer, or None; and whether the endpoint cut the
+        answer at the token limit (finish reason `length`): a cut answer is never a
+        complete answer, also when its text is whole JSON (#126, #137). The answer
+        must follow `schema` (`response_format`, D80). Retries a timeout, a 429 and
+        a 5xx a few times with a bounded wait; any other error is final."""
         form = {"name": "answer", "schema": schema, "strict": True}
         s = self.settings
         body: dict[str, Any] = {
@@ -872,15 +875,17 @@ class OmniReader:
                 except (ValueError, LookupError, TypeError):
                     choice, content = None, None
                 if isinstance(content, str) and content.strip():
-                    finish = choice.get("finish_reason") if choice else None
-                    return content, finish if isinstance(finish, str) else None
+                    cut = choice.get("finish_reason") == "length"
+                    if cut:
+                        log.warning("omni answer cut at the token limit")
+                    return content, cut
                 status = "200 with no content"  # e.g. reasoning used every token
                 break
             if r.status_code != 429 and r.status_code < 500:
                 break
             wait = _retry_after(r.headers.get("retry-after"), wait)
         log.warning("omni call failed: %s (model %s)", status, self.model)
-        return None, None
+        return None, False
 
     def extract(self, document: Document, data: bytes, workflow: str) -> Extraction:
         """The fields that have a source, and the line items when every line is
@@ -901,8 +906,7 @@ class OmniReader:
             first = self._first.pop(hashlib.sha256(data).hexdigest(), None)
             if first is not None and first.get("document_type") != kind.value:
                 first = None
-            answers = self._page_answers(schema, kind, found, length, first)
-            complete = True
+            answers, complete = self._page_answers(schema, kind, found, length, first)
         return _merge(document.id, kind, schema, found, length, answers, complete)
 
     def _page_answers(
@@ -912,21 +916,26 @@ class OmniReader:
         found: list[Page],
         pages: int,
         first: Any = None,
-    ) -> list[Answer | None]:
+    ) -> tuple[list[Answer | None], bool]:
         """One call per page (#18): the answer of each page, None when it is not
-        an answer that can be trusted. `first` is the answer of a combined call
-        (#21): page 1 is then read from it, with the same checks and no call."""
+        an answer that can be trusted; and whether the answers are complete: the
+        endpoint cut none of them (#137). A cut answer that is whole JSON is read,
+        as the document scope reads it. `first` is the answer of a combined call
+        (#21): page 1 is then read from it, with the same checks and no call
+        (`classify` keeps no cut answer)."""
         described = self.settings.prompt in ("described", "example")
         form = answer_schema(schema, described)
         sent = values_schema(schema, described)
-        answers = []
+        answers, complete = [], True
         for number, page in enumerate(found, 1):
             if number == 1 and first is not None:
                 answers.append(_read(schema, first))
                 continue
             prompt = page_prompt(self.settings.prompt, kind.value, number, pages, sent)
-            answers.append(_read(schema, _json(self._post(prompt, page, form))))
-        return answers
+            content, cut = self._post(prompt, page, form)
+            complete = complete and not cut
+            answers.append(_read(schema, _json(content)))
+        return answers, complete
 
     def _document_answers(
         self, schema: type[BaseModel], kind: DocumentType, found: list[Page], pages: int
@@ -980,8 +989,9 @@ def _merge(
     """The extraction of a document from the answer of each page of `found` (None:
     the page was not read). `length` is the number of pages of the document.
     `complete` is False when a document answer held something that is not one of
-    its pages. Both scopes end here: the checks of a field and of a line, the
-    conflict of two pages and the marks for a person are the same code."""
+    its pages, or when the endpoint cut an answer (#137). Both scopes end here: the
+    checks of a field and of a line, the conflict of two pages and the marks for a
+    person are the same code."""
     has_lines = "line_items" in schema.model_fields
     fields: dict[str, ExtractedField] = {}
     lines: list[dict[str, Any]] = []
