@@ -44,7 +44,7 @@ BY_HAND = {
 def exact(folder: Path) -> dict[str, str]:
     """SHA-256 of every file that must be byte-identical on every machine."""
     return {
-        str(p.relative_to(folder)): hashlib.sha256(p.read_bytes()).hexdigest()
+        p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
         for p in sorted(folder.glob("**/*"))
         if p.relative_to(folder).parts[0] not in NOT_KIT
         and p.suffix in {".pdf", ".json"}

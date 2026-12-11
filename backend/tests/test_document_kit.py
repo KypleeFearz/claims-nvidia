@@ -84,7 +84,7 @@ def test_the_scenarios_cover_the_three_outcomes_and_the_six_policies() -> None:
 
 def kit_files() -> set[str]:
     return {
-        str(p.relative_to(MOCK))
+        p.relative_to(MOCK).as_posix()
         for p in MOCK.glob("*/*")
         if p.suffix in {".pdf", ".jpg", ".png"} and p.parent.name not in NOT_KIT
     }

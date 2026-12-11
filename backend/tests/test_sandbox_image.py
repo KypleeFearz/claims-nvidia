@@ -49,7 +49,7 @@ def test_the_context_holds_only_the_dockerfile_the_requirements_and_those_files(
 ) -> None:
     ctx = tmp_path / "ctx"
     build_context(ctx)
-    found = {str(p.relative_to(ctx)) for p in ctx.rglob("*") if p.is_file()}
+    found = {p.relative_to(ctx).as_posix() for p in ctx.rglob("*") if p.is_file()}
     assert found == {"Dockerfile", "requirements.txt", *EXPECTED}
 
 

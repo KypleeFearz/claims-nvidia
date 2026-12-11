@@ -2,6 +2,7 @@
 what it stores, and what the customer may read. No OpenShell, no Docker: CI runs it."""
 
 import json
+import os
 import stat
 from pathlib import Path
 from typing import Any
@@ -400,13 +401,23 @@ def test_the_policy_holds_the_mcp_path_of_the_claim_and_the_tools_of_the_graph(
     assert policy["landlock"]["compatibility"] == "hard_requirement"
 
 
-def test_the_policy_file_is_private_and_its_path_is_in_the_created_event(
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="Windows has no POSIX file mode: a new file has the mode 0o666 there",
+)
+def test_the_policy_file_is_private(make: Any) -> None:
+    rig = make()
+    path = Path(rig.events("sandbox")[0].outputs["policy_file"])
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600  # it holds the token
+
+
+def test_the_policy_file_is_written_and_its_path_is_in_the_created_event(
     make: Any,
 ) -> None:
     rig = make()
     created = rig.events("sandbox")[0]
     path = Path(created.outputs["policy_file"])
-    assert path.is_file() and stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert path.is_file()
     assert (
         path.read_text() == rig.shell.sandboxes[f"claims-{rig.cid.lower()}"]["policy"]
     )

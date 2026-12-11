@@ -284,7 +284,9 @@ HARD_FOLDER = "hard"
 
 
 def write_json(path: Path, data: dict[str, Any]) -> None:
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    """The same bytes on every system: UTF-8, LF line ends."""
+    text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    path.write_text(text, encoding="utf-8", newline="\n")
 
 
 def make_hard(out: Path, expected: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:

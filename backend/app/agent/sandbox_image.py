@@ -65,7 +65,8 @@ def _imports(path: Path, package: str) -> set[str]:
 
 
 def image_files(backend: Path = BACKEND) -> list[str]:
-    """The Python files of the image, relative to `backend`, sorted."""
+    """The Python files of the image, relative to `backend`, sorted. The names have
+    `/` on every system: they are also the paths inside the image."""
     files: set[Path] = set()
     todo = list(ROOTS)
     seen: set[str] = set()
@@ -83,7 +84,7 @@ def image_files(backend: Path = BACKEND) -> list[str]:
             ".".join(module.split(".")[:i]) for i in range(1, len(module.split(".")))
         ]
         todo += parents + sorted(_imports(path, package))
-    return sorted(str(f.relative_to(backend)) for f in files)
+    return sorted(f.relative_to(backend).as_posix() for f in files)
 
 
 def build_context(dest: Path, backend: Path = BACKEND, infra: Path = INFRA) -> None:
