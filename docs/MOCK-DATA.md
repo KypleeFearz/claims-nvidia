@@ -24,6 +24,10 @@ The terms (issue #86) are in `data/mock/policies.json`. `data/mock/policy_wordin
 - **Earlier claims**: one paid claim for Anna, Marco and Lukas (no signal). Two claims closed as fraud for Reto Vogel and one for Sandra Hug. Two of them name the provider "Sanitaer Blitz GmbH".
 - **The link**: Elena Rossi has the payout account and the phone of Reto Vogel. Her documents are clean; her claim goes to `investigation` because of R008 (40) and R009 (20).
 
+## Documents of earlier claims (issue #30)
+
+`data/mock/document_history.json`, written by hand, all invented: five documents of five earlier claims (`REF-2026-…`). The handler desk compares the documents of a claim with them when `CLAIMS_DUPLICATES=on` (`docs/DUPLICATES.md`). Two of them name a file of the test set `c1`. No document of the demo kit is in the file.
+
 The signals R006 to R010 read this file (`docs/FRAUD.md`). The claims made in the demo do not count as history.
 
 ## The settlement of each kit story

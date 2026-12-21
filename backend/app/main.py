@@ -19,6 +19,7 @@ from app.agent.handover import hand_over_on_request
 from app.agent.phrases import TO_A_SPECIALIST, wants_person
 from app.agent.sandbox_panel import SandboxView, clean, policy_view
 from app.bench import router as bench_router
+from app.checks.document_history import DuplicateView, duplicate_view
 from app.checks.history import profile
 from app.demo import router as demo_router
 from app.docintel.reader import get_reader
@@ -360,6 +361,14 @@ def create_app() -> FastAPI:
         """The earlier claims of the customer and the persons linked to him, for the
         handler desk (issue #90). The customer panel never calls it."""
         return profile(claim_or_404(request, claim_id).customer.id)
+
+    @app.get("/claims/{claim_id}/duplicates")
+    def claim_duplicates(claim_id: str, request: Request) -> DuplicateView:
+        """The documents of this claim against the mock reference history, for the
+        handler desk (issue #30). Off unless CLAIMS_DUPLICATES=on. It names documents
+        of other claims: the customer panel and the agent never call it."""
+        claim = claim_or_404(request, claim_id)
+        return duplicate_view(claim, request.app.state.uploads)
 
     @app.get("/claims/{claim_id}/customer")
     def get_customer_view(claim_id: str, request: Request) -> CustomerView:

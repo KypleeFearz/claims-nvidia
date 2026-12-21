@@ -217,7 +217,7 @@ def _same_file(a: _Facts, b: _Facts) -> Match | None:
     return _match(a, b, "exact", "file", reason)
 
 
-def _same_invoice(a: _Facts, b: _Facts) -> Match | None:
+def _same_invoice(a: _Facts, b: _Facts, names: tuple[str, str]) -> Match | None:
     """An invoice number belongs to its issuer: two issuers can use the same one.
     One issuer can also use a number again, for example each year. So `potential`
     needs the number, the issuer and one more fact that agrees: the date or the
@@ -247,11 +247,19 @@ def _same_invoice(a: _Facts, b: _Facts) -> Match | None:
         and facts["date"] != "other"
         and "same" in (facts["date"], facts["total"])
     )
+    # A key can make two different texts equal. The reason then shows both texts,
+    # each with its document, and it says what agrees: the names, not the companies.
     same = f"Same invoice number {x[1].value!r}"
     if x[1].value != y[1].value:
-        same += f" (written {y[1].value!r})"
+        same += f" (written {y[1].value!r} in {names[1]})"
     if facts["issuer"] == "same":
-        same += f" and same issuer {a.invoice['issuer'][1].value!r}"
+        p, q = a.invoice["issuer"][1].value, b.invoice["issuer"][1].value
+        same += (
+            f" and same issuer name {p!r}"
+            if p == q
+            else " and issuer names that agree when case, marks and spaces are "
+            f"ignored ({p!r} in {names[0]}, {q!r} in {names[1]})"
+        )
     same += "".join(f" and same {f}" for f in ("date", "total") if facts[f] == "same")
     buts = [f"another {f}" for f in facts if facts[f] == "other"]
     buts += [f"no {f}" for f in facts if facts[f] == "no"]
@@ -282,13 +290,17 @@ def _similar_photo(a: _Facts, b: _Facts) -> Match | None:
 
 
 def find_duplicates(
-    items: Sequence[Item], *, experimental_photos: bool = False
+    items: Sequence[Item],
+    *,
+    experimental_photos: bool = False,
+    names: tuple[str, str] = ("the first document", "the second document"),
 ) -> list[Match]:
     """At most one match per pair of documents: the first of the file, the invoice
-    and, when the caller asks for it, the photo."""
+    and, when the caller asks for it, the photo. `names` is how a reason calls the
+    two documents of a pair, in the order of the input."""
     pairs = combinations([_facts(i, experimental_photos) for i in items], 2)
     hits = (
-        _same_file(a, b) or _same_invoice(a, b) or _similar_photo(a, b)
+        _same_file(a, b) or _same_invoice(a, b, names) or _similar_photo(a, b)
         for a, b in pairs
     )
     return [hit for hit in hits if hit is not None]

@@ -38,6 +38,7 @@ BY_HAND = {
     "policy_wordings.json",
     "settlements.json",
     "history.json",  # issue #90: earlier claims and links between persons
+    "document_history.json",  # issue #30: documents of earlier claims
 }
 
 

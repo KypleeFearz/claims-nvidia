@@ -106,8 +106,9 @@ def test_the_same_invoice_in_another_file_is_a_potential_match() -> None:
     (match,) = two_invoices(ZANETTI, scan)
 
     assert (match.level, match.method) == ("potential", "invoice")
-    assert "'ZI-2026-0652' (written 'zi 2026/0652')" in match.reason
-    assert "Zanetti Impianti SA" in match.reason
+    assert "'ZI-2026-0652' (written 'zi 2026/0652' in the second" in match.reason
+    names = "'Zanetti Impianti SA' in the first document, 'ZANETTI IMPIANTI S.A.' in"
+    assert f"({names} the second document)" in match.reason
     assert "same date and same total" in match.reason
 
 
@@ -131,7 +132,20 @@ def test_a_medical_invoice_names_its_issuer_as_provider() -> None:
     (match,) = two_invoices(praxis, praxis)
 
     assert match.level == "potential"
-    assert "Praxis Lindenhof" in match.reason
+    assert "same issuer name 'Praxis Lindenhof' and" in match.reason  # one spelling
+
+
+def test_two_issuer_names_with_the_same_key_are_both_shown() -> None:
+    """The issuer key ignores the spaces: `AB C AG` is `A BC AG`. The rule stays.
+    The reason shows both names and does not say that the issuer is the same."""
+    first = {**ZANETTI, "repair_company": "AB C AG"}
+
+    (match,) = two_invoices(first, {**ZANETTI, "repair_company": "A BC AG"})
+
+    assert match.level == "potential"
+    assert "issuer names that agree when case, marks and spaces" in match.reason
+    assert "'AB C AG' in the first document, 'A BC AG' in the second" in match.reason
+    assert "same issuer" not in match.reason
 
 
 def test_the_same_number_from_two_issuers_is_not_a_match() -> None:

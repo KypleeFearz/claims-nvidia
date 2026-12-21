@@ -435,3 +435,135 @@ test('a decided claim still shows the report of the expert, with no button for a
   expect(within(page).queryByRole('button', { name: /Use CHF/ })).toBeNull()
   expect(within(page).queryByRole('button', { name: 'Ask an expert' })).toBeNull()
 })
+
+// The duplicate information (issue #30): the default stub answers 404 for it.
+const src = (document_id: string, snippet: string) => ({ document_id, page: 1, snippet, box: null })
+const field = (name: string, value: unknown, confidence: number, id: string, snippet: string) => ({ name, value, confidence, source: src(id, snippet) })
+const finding = {
+  level: 'potential',
+  method: 'invoice',
+  reason: "Same invoice number 'GR-26-3305' and same issuer, but another total.",
+  differs: ['total'],
+  earlier: { claim_id: 'REF-2026-0104', name: 'rechnung-praxis.pdf', same_customer: false, file_kept: false },
+  fields: [field('invoice_number', 'GR-26-3305', 1.0, 'D-1', 'GR-26-3305'), field('total', 264.5, 1.0, 'D-1', 'CHF 264.50')],
+  earlier_fields: [field('invoice_number', 'GR-26-3305', 0.9, 'RD-0104-1', 'Rechnung Nr. GR-26-3305'), field('total', 364.5, 0.5, 'RD-0104-1', 'CHF 364.50')],
+}
+const dupAnswer = (status: string, more: object = {}) => ({ status, notes: [], reference: 5, low_confidence: 0.8, documents: [], ...more })
+const NO_FILE = '3 of 5 earlier documents have no file: only their fields were compared.'
+// a checked answer: one document of the claim with these findings, and the note of the view on what it could not compare
+const oneDocument = (findings: object[]) =>
+  dupAnswer('checked', { notes: [NO_FILE], documents: [{ document_id: 'D-1', name: 'arztrechnung.pdf', document_type: 'medical_invoice', notes: [], findings }] })
+const withDuplicates = (answer: object) => {
+  const mock = stub()
+  const other = mock.getMockImplementation()!
+  mock.mockImplementation((url, init) => (url === '/claims/CL-review/duplicates' ? Promise.resolve(Response.json(answer)) : other(url, init)))
+  return mock
+}
+
+test('duplicates: when the feature is off the page shows no section, and the desk does not ask again', async () => {
+  const mock = withDuplicates(dupAnswer('off', { reference: 0 }))
+  const asked = (path: string) => mock.mock.calls.filter(([url]) => url === path).length
+  render(<HandlerDesk />)
+  const page = await open()
+  // the history and the duplicates are asked for together: when the history is on the page, the answer "off" is in too
+  await within(page).findByLabelText('History and links')
+  expect(asked('/claims/CL-review/duplicates')).toBe(1)
+  expect(within(page).queryByLabelText('Documents seen in earlier claims')).toBeNull()
+  // the answer was "off": the next case is opened (its history is asked for) with no request for duplicates
+  fireEvent.click(screen.getByRole('button', { name: /CL-wait/ }))
+  await waitFor(() => expect(asked('/claims/CL-wait/history')).toBe(1))
+  expect(asked('/claims/CL-wait/duplicates')).toBe(0)
+})
+
+test('duplicates: a match shows what matches, what differs and what is uncertain, and says it is not a proof of fraud', async () => {
+  withDuplicates(oneDocument([finding]))
+  render(<HandlerDesk />)
+  const page = await open()
+  const section = await within(page).findByLabelText('Documents seen in earlier claims')
+  expect(section).toHaveTextContent('not a proof of fraud')
+  expect(section).not.toHaveTextContent('partly checked')
+  // what the comparison covered: how many earlier documents, and what it could not compare
+  expect(section).toHaveTextContent('Compared with 5 documents of the mock reference history.')
+  expect(section).toHaveTextContent(NO_FILE)
+  const card = within(section).getByLabelText('Matches of arztrechnung.pdf')
+  for (const text of ['possible same invoice', 'REF-2026-0104', 'another customer', 'file not kept: fields only', finding.reason, 'differs: total'])
+    expect(card).toHaveTextContent(text)
+  expect(card).not.toHaveTextContent('No match')
+  // each value under its own heading: this document first, the earlier document second
+  expect(within(card).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Field', 'This document', 'Earlier document'])
+  const [, mine, earlier] = within(card).getByRole('cell', { name: 'total' }).closest('tr')!.children
+  expect(mine).toHaveTextContent('264.5 · confidence 1 · page 1 · “CHF 264.50”')
+  expect(earlier).toHaveTextContent('364.5 · confidence 0.5 · page 1 · “CHF 364.50”')
+  expect(earlier).toHaveTextContent('uncertain')
+  expect(within(card).getAllByText('uncertain')).toHaveLength(1)
+  expect(within(card).getByText('possible same invoice')).toHaveClass('pill-attention')
+  expect(within(card).getByText('possible same invoice')).not.toHaveClass('pill-bad')
+})
+
+test('duplicates: weak evidence and the same file each keep their own label, and nothing looks like a verdict', async () => {
+  const weak = { ...finding, level: 'insufficient', differs: [], fields: finding.fields.slice(0, 1) } // no total was read in this document
+  const sameFile = { ...finding, level: 'exact', method: 'file', reason: 'The two files are identical (SHA-256 0123456789ab).', differs: [], fields: [], earlier_fields: [] }
+  sameFile.earlier = { ...finding.earlier, same_customer: true, file_kept: true }
+  withDuplicates(oneDocument([weak, sameFile]))
+  render(<HandlerDesk />)
+  const section = await within(await open()).findByLabelText('Documents seen in earlier claims')
+  // weak evidence is not shown as a possible match
+  expect(within(section).getByText('same number, not enough evidence')).toHaveClass('pill-idle')
+  expect(within(section).queryByText('possible same invoice')).toBeNull()
+  const [, mine, earlier] = within(section).getByRole('cell', { name: 'total' }).closest('tr')!.children
+  expect([mine.textContent, earlier.textContent?.slice(0, 5)]).toEqual(['not read', '364.5'])
+  // the same file is a fact for a person: the same mark as a possible match, never the mark of a bad result
+  const file = within(section).getByText('same file')
+  expect(file).toHaveClass('pill-attention')
+  expect(section.querySelector('.pill-bad')).toBeNull()
+  expect(file.parentElement).toHaveTextContent('REF-2026-0104 · rechnung-praxis.pdf · the same customer')
+  expect(file.parentElement).not.toHaveTextContent('file not kept')
+  expect(section).toHaveTextContent('not a proof of fraud')
+})
+
+test('duplicates: a partial check says which comparison did not run, keeps its findings and never reads as no duplicate', async () => {
+  const gap = 'The stored file could not be read: no file comparison.'
+  const document = (name: string, notes: string[], findings: object[]) => ({ document_id: name, name, document_type: 'repair_invoice', notes, findings })
+  withDuplicates(dupAnswer('partial', { documents: [document('gap.pdf', [gap], []), document('whole.pdf', [], []), document('gap-and-match.pdf', [gap], [finding])] }))
+  render(<HandlerDesk />)
+  const section = await within(await open()).findByLabelText('Documents seen in earlier claims')
+  expect(within(section).getByText('partly checked')).toHaveClass('pill-warn')
+  expect(section).toHaveTextContent('Some comparisons did not run')
+  const [gapOnly, whole, both] = ['gap.pdf', 'whole.pdf', 'gap-and-match.pdf'].map((name) => within(section).getByLabelText(`Matches of ${name}`))
+  expect(gapOnly).toHaveTextContent(`not fully compared${gap}No match in the comparisons that ran.`)
+  expect(gapOnly).not.toHaveTextContent('reference history')
+  // a document with no gap keeps the full sentence, and a finding stays next to a gap
+  expect(whole).not.toHaveTextContent('not fully compared')
+  expect(whole).toHaveTextContent('No match in the reference history. This is not a proof that the document is new.')
+  expect(both).toHaveTextContent('not fully compared')
+  expect(both).toHaveTextContent('possible same invoice')
+  expect(both).not.toHaveTextContent('No match')
+})
+
+test('duplicates: an unavailable check says not checked, never no match', async () => {
+  withDuplicates(dupAnswer('unavailable', { reference: 0, notes: ['The reference history could not be read.'] }))
+  render(<HandlerDesk />)
+  const section = await within(await open()).findByLabelText('Documents seen in earlier claims')
+  expect(section).toHaveTextContent('not checked')
+  expect(section).toHaveTextContent('The reference history could not be read.')
+  expect(section).toHaveTextContent('This does not mean that there is no duplicate.')
+  expect(section).not.toHaveTextContent('No match')
+  expect(section).not.toHaveTextContent('Compared with')
+})
+
+test('duplicates: a failed request says that the information did not load, never no match', async () => {
+  stub()
+  render(<HandlerDesk />)
+  const section = await within(await open()).findByLabelText('Documents seen in earlier claims')
+  expect(section).toHaveTextContent('The duplicate information did not load.')
+  expect(section).not.toHaveTextContent('No match')
+})
+
+test.each([{ documents: [] }, { status: 'checked' }, { status: 'clean', documents: [] }])('duplicates: an answer with an unknown shape is shown as not loaded: %j', async (answer) => {
+  withDuplicates(answer)
+  render(<HandlerDesk />)
+  const section = await within(await open()).findByLabelText('Documents seen in earlier claims')
+  expect(section).toHaveTextContent('The duplicate information did not load. This does not mean that there is no duplicate.')
+  expect(section).not.toHaveTextContent('No match')
+  expect(section).not.toHaveTextContent('Compared with')
+})

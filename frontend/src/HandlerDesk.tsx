@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { send } from './api'
 import { ChecksSection, chf, ExtractedSection, FraudReportSection, OutcomeSection, ProposalSection } from './PipelineSections'
 import type { PipelineClaim } from './PipelineSections'
@@ -62,6 +62,99 @@ type History = {
   person: { name: string; account: string; phone: string; address: string } | null
   earlier_claims: Earlier[]
   links: { person: string; name: string; shared: string[]; claims: Earlier[] }[]
+}
+
+type DupField = { name: string; value: unknown; confidence: number; source: { page: number; snippet: string | null; box: number[] | null } }
+type Finding = { level: string; reason: string; differs: string[]; earlier: { claim_id: string; name: string; same_customer: boolean; file_kept: boolean }; fields: DupField[]; earlier_fields: DupField[] }
+type Duplicates = { status: string; notes: string[]; reference: number; low_confidence: number; documents: { document_id: string; name: string; document_type: string; notes: string[]; findings: Finding[] }[] }
+const KIND: Record<string, [string, string]> = {
+  exact: ['same file', 'pill-attention'],
+  potential: ['possible same invoice', 'pill-attention'],
+  insufficient: ['same number, not enough evidence', 'pill-idle'],
+}
+const notes = (list: string[]) => list.map((n) => <p className="muted" key={n}>{n}</p>)
+
+// One cell of the comparison: the value, its confidence and its source; a doubtful value is marked.
+function DupCell({ f, low }: { f?: DupField; low: number }) {
+  if (!f) return <td className="muted">not read</td>
+  const s = f.source
+  const where = s.snippet ? `“${s.snippet}”` : `box ${s.box?.join(', ') ?? ''}`
+  return (
+    <td>
+      {`${String(f.value)} · confidence ${f.confidence} · page ${s.page} · ${where}`} {f.confidence < low && <span className="pill pill-warn">uncertain</span>}
+    </td>
+  )
+}
+
+// Documents of the claim that look like documents of earlier claims (issue #30). Information for a handler, no points.
+function DuplicatesSection({ dup }: { dup: Duplicates | 'failed' }) {
+  const warn = 'This does not mean that there is no duplicate.'
+  return (
+    <div className="stack" aria-label="Documents seen in earlier claims">
+      <h3>Documents seen in earlier claims</h3>
+      <p className="muted">Information for a person. A match is not a proof of fraud: the same document can belong to two claims for a good reason. It gives no points and changes no outcome.</p>
+      {dup === 'failed' && <p className="muted">{`The duplicate information did not load. ${warn}`}</p>}
+      {dup !== 'failed' && dup.status === 'unavailable' && (
+        <>
+          <span className="pill pill-warn">not checked</span>
+          {notes(dup.notes)}
+          <p className="muted">{warn}</p>
+        </>
+      )}
+      {dup !== 'failed' && dup.status !== 'unavailable' && (
+        <>
+          {dup.status === 'partial' && <span className="pill pill-warn">partly checked</span>}
+          {dup.status === 'partial' && <p className="muted">Some comparisons did not run: the notes say which. Where a comparison did not run, no match is not a result.</p>}
+          <p className="muted">{`Compared with ${dup.reference} documents of the mock reference history.`}</p>
+          {notes(dup.notes)}
+          {dup.documents.map((d) => (
+            <div key={d.document_id} className="card desk-link" aria-label={`Matches of ${d.name}`}>
+              <p>
+                <span className="mono">{d.name}</span> <span className="pill pill-idle">{d.document_type}</span>
+              </p>
+              {d.notes.length > 0 && <span className="pill pill-warn">not fully compared</span>}
+              {notes(d.notes)}
+              {d.findings.length === 0 && (
+                <p className="muted">{d.notes.length > 0 ? 'No match in the comparisons that ran.' : 'No match in the reference history. This is not a proof that the document is new.'}</p>
+              )}
+              {d.findings.map((f, i) => {
+                const [kind, cls] = KIND[f.level] ?? [f.level, 'pill-idle']
+                const names = [...f.fields.map((x) => x.name), ...f.earlier_fields.map((x) => x.name).filter((n) => !f.fields.some((x) => x.name === n))]
+                return (
+                  <div key={i}>
+                    <p>
+                      <span className={`pill ${cls}`}>{kind}</span>{' '}
+                      {`${f.earlier.claim_id} · ${f.earlier.name} · ${f.earlier.same_customer ? 'the same customer' : 'another customer'}${f.earlier.file_kept ? '' : ' · file not kept: fields only'}`}
+                    </p>
+                    <p>{f.reason}</p>
+                    {f.differs.length > 0 && <span className="pill pill-warn">{`differs: ${f.differs.join(', ')}`}</span>}
+                    {names.length > 0 && (
+                      <div className="table-scroll">
+                        <table>
+                          <thead>
+                            <tr><th>Field</th><th>This document</th><th>Earlier document</th></tr>
+                          </thead>
+                          <tbody>
+                            {names.map((n) => (
+                              <tr key={n}>
+                                <td>{n}</td>
+                                <DupCell f={f.fields.find((x) => x.name === n)} low={dup.low_confidence} />
+                                <DupCell f={f.earlier_fields.find((x) => x.name === n)} low={dup.low_confidence} />
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          ))}
+        </>
+      )}
+    </div>
+  )
 }
 
 const earlier = (c: Earlier) => `${c.id} · ${c.date} · ${c.line}, ${c.cause} · ${chf(c.amount)}`
@@ -328,6 +421,7 @@ export default function HandlerDesk() {
   const [all, setAll] = useState(false)
   const [picked, setPicked] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const duplicatesOff = useRef(false) // the server said that the feature is off: the desk does not ask again
 
   const load = useCallback(
     () =>
@@ -382,7 +476,7 @@ export default function HandlerDesk() {
         </section>
         <section className="card panel panel-pipeline" aria-label="Case">
           {picked ? (
-            <CasePage key={picked} claimId={picked} onDecided={load} />
+            <CasePage key={picked} claimId={picked} onDecided={load} duplicatesOff={duplicatesOff} />
           ) : (
             <div className="panel-body">
               <p className="muted">Pick a claim in the queue.</p>
@@ -394,12 +488,13 @@ export default function HandlerDesk() {
   )
 }
 
-function CasePage({ claimId, onDecided }: { claimId: string; onDecided: () => unknown }) {
+function CasePage({ claimId, onDecided, duplicatesOff }: { claimId: string; onDecided: () => unknown; duplicatesOff: { current: boolean } }) {
   const [claim, setClaim] = useState<Case | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [handlers, setHandlers] = useState<string[]>([])
   const [authority, setAuthority] = useState<Record<string, number>>({}) // what each handler approves alone, CHF
   const [history, setHistory] = useState<History | null>(null)
+  const [dup, setDup] = useState<Duplicates | 'failed' | null>(null) // null: not loaded yet
   const [by, setBy] = useState('')
   const [reason, setReason] = useState('')
   const [said, setSaid] = useState('') // for a refusal: the reason that the customer reads
@@ -422,13 +517,21 @@ function CasePage({ claimId, onDecided }: { claimId: string; onDecided: () => un
     send<History>(`/claims/${claimId}/history`)
       .then(setHistory)
       .catch(() => setHistory(null)) // the case page works without it
+    if (!duplicatesOff.current)
+      send<Duplicates>(`/claims/${claimId}/duplicates`)
+        .then((d) => {
+          const known = d && typeof d === 'object' && ['off', 'unavailable', 'partial', 'checked'].includes(d.status) && Array.isArray(d.documents)
+          if (known && d.status === 'off') duplicatesOff.current = true
+          setDup(known ? d : 'failed')
+        })
+        .catch(() => setDup('failed')) // a failed load is never shown as "no duplicate"
     send<string[]>('/handlers')
       .then((h) => {
         setHandlers(h)
         setBy((b) => b || h[0] || '')
       })
       .catch(fail)
-  }, [claimId])
+  }, [claimId, duplicatesOff])
 
   const decide = async (action: string) => {
     setBusy(true)
@@ -618,6 +721,7 @@ function CasePage({ claimId, onDecided }: { claimId: string; onDecided: () => un
         <OutcomeSection claim={claim} />
         <ChecksSection claim={claim} ran={claim.outcome !== null} />
         {history && <HistorySection history={history} />}
+        {dup && (dup === 'failed' || dup.status !== 'off') && <DuplicatesSection dup={dup} />}
         <ExtractedSection docs={claim.documents} claimId={claim.id} />
         {/* issue #28 (the intern): confirm or correct a field goes here, next to its source page */}
 

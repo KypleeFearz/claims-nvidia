@@ -1,0 +1,45 @@
+{
+  "_note": "Mock reference history for the duplicate information of issue #30 (docs/DUPLICATES.md). All invented: no real person, no real invoice. One entry is one document of an earlier claim; the claims made in the demo are never added. `file` is a path under data/mock, or null when the file of the earlier claim is not kept. No document of the demo kit is here, by its bytes or by its invoice number.",
+  "documents": [
+    {
+      "claim": "REF-2026-0101", "person": "X-9002", "id": "RD-0101", "name": "sanitaer-invoice.pdf", "file": "c1/c01-repair-invoice.pdf", "document_type": "repair_invoice",
+      "fields": [
+        {"name": "invoice_number", "value": "AV-26-0914", "confidence": 0.9, "source": {"page": 1, "snippet": "AV-26-0914"}},
+        {"name": "repair_company", "value": "Aebischer & Vonlanthen Sanitaer AG", "confidence": 0.9, "source": {"page": 1, "snippet": "Aebischer & Vonlanthen Sanitaer AG"}},
+        {"name": "invoice_date", "value": "2026-09-14", "confidence": 0.9, "source": {"page": 1, "snippet": "2026-09-14"}},
+        {"name": "total", "value": 793.0, "confidence": 0.9, "source": {"page": 1, "snippet": "CHF 793.00"}}
+      ]
+    },
+    {
+      "claim": "REF-2026-0102", "person": "X-9002", "id": "RD-0102", "name": "holzbau-invoice-copy.pdf", "file": null, "document_type": "repair_invoice",
+      "fields": [
+        {"name": "invoice_number", "value": "ZH-4417", "confidence": 0.9, "source": {"page": 1, "snippet": "Invoice ZH-4417"}},
+        {"name": "repair_company", "value": "Zgraggen Holzbau GmbH", "confidence": 0.9, "source": {"page": 1, "snippet": "Zgraggen Holzbau GmbH"}},
+        {"name": "invoice_date", "value": "2026-10-05", "confidence": 0.9, "source": {"page": 1, "snippet": "2026-10-05"}},
+        {"name": "total", "value": 1204.0, "confidence": 0.9, "source": {"page": 1, "snippet": "CHF 1,204.00"}}
+      ]
+    },
+    {
+      "claim": "REF-2026-0103", "person": "X-9002", "id": "RD-0103", "name": "phone-photo-invoice.jpg", "file": null, "document_type": "medical_invoice",
+      "fields": [
+        {"name": "invoice_number", "value": "PM-70412", "confidence": 0.5, "source": {"page": 1, "snippet": "PM-70412"}},
+        {"name": "provider", "value": "Praxis am Muehlebach AG", "confidence": 0.5, "source": {"page": 1, "snippet": "Praxis am Muehlebach AG"}},
+        {"name": "invoice_date", "value": "2026-07-08", "confidence": 0.5, "source": {"page": 1, "snippet": "2026-07-08"}},
+        {"name": "total", "value": 174.2, "confidence": 0.5, "source": {"page": 1, "snippet": "CHF 174.20"}}
+      ]
+    },
+    {
+      "claim": "REF-2026-0104", "person": "X-9002", "id": "RD-0104", "name": "praxis-invoice.pdf", "file": null, "document_type": "medical_invoice",
+      "fields": [
+        {"name": "invoice_number", "value": "GR-26-3305", "confidence": 0.9, "source": {"page": 1, "snippet": "GR-26-3305"}},
+        {"name": "provider", "value": "Gruppenpraxis Rebberg AG", "confidence": 0.9, "source": {"page": 1, "snippet": "Gruppenpraxis Rebberg AG"}},
+        {"name": "invoice_date", "value": "2026-08-19", "confidence": 0.9, "source": {"page": 1, "snippet": "2026-08-19"}},
+        {"name": "total", "value": 364.5, "confidence": 0.9, "source": {"page": 1, "snippet": "CHF 364.50"}}
+      ]
+    },
+    {
+      "claim": "REF-2026-0105", "person": "C-1003", "id": "RD-0105", "name": "medical-report.pdf", "file": "c1/c06-medical-report.pdf", "document_type": "medical_report",
+      "fields": []
+    }
+  ]
+}
