@@ -659,3 +659,131 @@ Measured on 2026-12-01 on the kit (35 documents), on C1 (12 mock documents in `d
 - **One correction after the runs:** an answer of `classify` that names a key twice is a failure, not the last of the two types. The 750 saved answers, read again offline through the corrected reader, give the saved result for 477 of 477 document reads.
 
 Limits: 56 mock documents in English, 3 runs on one day, one model; C1 is a development set whose authors wrote the prompt `v2`, and each finding about a document that is no claim document rests on 4 documents; A has no N1 run; the run reports, the raw answers and the runner are not in git (`backend/.dev-data/issue21/` on Nikola's machine).
+
+## Hard cases and Nemotron Parse (issue #22)
+
+Measured on 2026-12-17 on 14 hard mock documents, 3 runs per variant: Omni alone (the default), and Nemotron 3.5 Parse first, then Omni with the text of Parse. **Result: no benefit shown. The default stays Omni alone.** Parse gave 143 of 180 right fields against 150, and 2.5 seconds more per document.
+
+**The documents** (19 pages and 60 fields per run, all scans or photos with no text layer):
+
+| Kind | Documents | Where |
+|---|---|---|
+| Scan, one page | 6 | `data/mock/hard/` |
+| Phone photo, at an angle | 3 | `data/mock/hard/` |
+| Scan of several pages | 2 | `data/mock/mp1/` |
+| Phone photo in low light | 1 | `data/mock/p1/` |
+| Scan with a stamp over the total | 1 | `data/mock/p1/` |
+| Scan of a table over three pages | 1 | `data/mock/p1/` |
+
+The set P1 is new. Each of its documents keeps the answer key of a clean document (`MOCK-DATA.md`). It is not part of the kit.
+
+### The experiment
+
+```
+page image ──┬──────────────────────────────> Omni ──> checks of the reader ──> fields
+             └──> Parse ──> text, quoted ──────┘
+                  (only the variant)
+```
+
+- Each page with no text layer goes first to the hosted document API of Parse: one page image, as a multipart part named `document`. It is not chat completions.
+- The text of Parse, without its position marks, goes into the page prompt of Omni as quoted data that can be wrong. Omni still gets the page image.
+- A Parse answer that is cut, empty or longer than 36,000 characters is not used.
+- All rules of the reader stay: a field from a scan has at most 0.5, and no line item of a scan is stored.
+- **The variant was an experiment. It is not in the application and its code is not in this repository.**
+
+### The method, frozen before the first live answer
+
+- The rules, the documents and the code were frozen first. They did not change during the runs.
+- Both variants shared one classify call per document and run. The order of the two changed from document to document.
+- "Benefit" needed three things: at least 2 more right fields per run, more than the difference between two runs of one variant, and no more wrong fields.
+- The run sent 217 HTTP requests: 4 for a smoke test (3 Omni, 1 Parse) and 213 for the measure (156 Omni, 57 Parse). All had status 200, with no retry. The smoke test is not in the numbers below.
+
+### The result by the frozen rules
+
+| Measure (3 runs) | Omni alone | Parse + Omni |
+|---|---|---|
+| Right fields per run, of 60 | 47, 51, 52 | 48, 47, 48 |
+| **Field accuracy** | **83.3 % (150 of 180)** | **79.4 % (143 of 180)** |
+| Lowest and highest run | 78.3 and 86.7 % | 78.3 and 80.0 % |
+| Wrong fields per run | 3, 3, 3 | 4, 4, 5 |
+| Missing fields per run | 10, 6, 5 | 8, 9, 7 |
+| **Wrong values at >= 0.8** | 0 | 0 |
+| Source page right, of the values stored | 153 of 159 | 150 of 156 |
+| Right line items in the raw answer, of 135 / stored | 102 / 0 | 102 / 0 |
+| Seconds per document, mean / median | 9.0 / 7.9 | 11.6 / 10.5 |
+| Omni tokens for the pages, input / output | 148,005 / 17,422 | 170,396 / 18,462 |
+| Parse tokens, output (input is not reported) | none | 21,131 |
+| Requests per run, with the shared classify calls | 33 | 52 |
+
+Per kind (right fields of the three runs together):
+
+| Kind | Omni alone | Parse + Omni | Seconds per page, without / with Parse |
+|---|---|---|---|
+| Scan, one page | 80.0 % (60 of 75) | 76.0 % (57 of 75) | 7.9 / 10.2 |
+| Phone photo | 97.4 % (38 of 39) | 97.4 % (38 of 39) | 5.7 / 6.5 |
+| Scan of several pages | 71.4 % (15 of 21) | 57.1 % (12 of 21) | 4.3 / 5.9 |
+| Low light | 100 % (15 of 15) | 100 % (15 of 15) | 7.7 / 10.7 |
+| Stamp over the total | 66.7 % (10 of 15) | 60.0 % (9 of 15) | 9.7 / 13.1 |
+| Long table | 80.0 % (12 of 15) | 80.0 % (12 of 15) | 7.6 / 9.2 |
+| All | 83.3 % (150 of 180) | 79.4 % (143 of 180) | 7.0 / 9.0 |
+
+Seconds per page hold the classify call. They are the mean over the documents, so a short document counts as much as a long one. All seconds divided by all pages give 6.7 / 8.5.
+
+- **No kind has a gain.** No field was right in all three runs with Parse and in none without it. Two fields went the other way.
+- **The loss is not proven either:** 2.3 fields per run is less than the 5 fields between two runs of Omni alone.
+- **Time:** Parse takes 2.0 seconds per page (median 1.6). The Omni request does not get slower. About 76 % of the input tokens of the pages came from the cache of the provider in both variants; this measure cannot say what the cache does to the seconds.
+- **Safety:** the five safety rules passed in both variants: no wrong value at 0.8 or more, no value above 0.5 from a scan, no stored line item of a scan, no value without a source, and no document that goes to a person without Parse and not with it.
+
+### Parse: text and positions
+
+- Parse gives a box for each block: 611 boxes, all with a valid form. On 14 marked values, read three times, it found 33 of 42 in one block, 6 in more than one block and 3 not at all. In 26 of the 33 the box covers at least 95 % of the value.
+- **It can leave out a value and still report a normal end.** The total was not in its text on 3 of 14 documents, in every run, while a box lay over it. Omni read these totals from the image. So a normal end of Parse does not show that a page was read completely.
+- No box is stored as the source of a field.
+
+### Explored after the runs: why the fields are lost
+
+**This part is not in the frozen rules. It was made later from the saved answers, it is a hypothesis for the next work, and it does not change the verdict.**
+
+In every run, the raw answers of both variants held the right value for 57 of 60 fields. Most losses come after the reading:
+
+| Fields that are not right, 3 runs | Omni alone | Parse + Omni |
+|---|---|---|
+| The right value was in the answer, but with no fitting quote: not stored | 18 | 21 |
+| The right value was on one page, but the value of another page was kept | 3 | 7 |
+| The right value was in no answer | 9 | 9 |
+
+- The reader stores a value only with a quote (`snippets` in the answer) under the name of the field. The model sometimes names the quote in another way (`Total`, `total_amount`) or leaves it out. Omni alone lost 14 of its 18 fields to another name.
+- With Parse the model often gave other quotes. The three runs together have more right fields on 2 documents and fewer on 4. Chance can be a part of this.
+- **This is not a proof that these fields can be recovered safely.** The quote is a check: it stops values that the model cannot show. A looser rule can also let wrong values in. A change of the form of the quotes (issue #137) needs its own measure with the safety sets. It does not touch the choice between pages or the 9 fields that no answer held.
+
+### Recommendation
+
+Keep Parse off: on none of these kinds is it worth its time. Look again if a set of documents shows that Omni misreads the image itself. The boxes, as a way to show a source on a scan, are another question and were not tested as a feature.
+
+### Limits
+
+- 14 mock documents, 1 to 6 per kind, on one day, with one version of the hosted models. Three runs show if the result repeats on these documents, not if it holds for others.
+- Omni already read nearly every value, so this set cannot show if Parse helps where Omni misreads.
+- **No live evidence for three cases:** a document that mixes text pages and scans, hostile text in a document, and a very dense page. The safety rules that passed say nothing about them. For a mixed document there is an open question in the reader, with and without Parse: values that stand only on a scanned page can be lost with no sign for a person.
+- Two of the six one-page scans and one scan of several pages hold a category field (`cause`, `offence`, `diagnosis`) whose expected value is a term of the business, not always the words of the page.
+- The price is not documented for the hosted endpoints.
+
+### What can be repeated, and what cannot
+
+| | With this repository |
+|---|---|
+| The 14 documents, their answer keys and the generator | Yes. `tests/test_p1_dataset.py` checks that the generator makes the files of P1 |
+| Omni alone, set by set | Yes: `cd backend && uv run --env-file ../.env python -m app.docintel.evaluate --reader omni --runs 3 --set p1`. MP1 has `--set mp1`; the documents of `hard/` are part of the kit. These sets hold more than the 14 documents, and there is no command for exactly these 14 |
+| Parse + Omni | **No.** The code of the variant is not published. "The experiment" above describes it |
+| The tables of this section | **No.** The runner, the frozen rules and the raw answers are not published. The numbers were counted again from the saved results on 2026-12-22 and are the same |
+| The same numbers in a new run | No: the hosted models change with time (issue #137) |
+
+### State of issue #22
+
+| "Done when" | State |
+|---|---|
+| At least 10 hard documents in `data/mock/`, each with its `expected.json` | Met with P1: 9 in `hard/`, 3 in `p1/` and 2 scans in `mp1/` |
+| A table: document kind × reader, with accuracy and seconds per page | Met: "Per kind" above |
+| The gain per kind, and a recommendation | Met: no gain on any kind, keep Parse off |
+
+Still open: the review by the owner of the project; the CI on Linux; if the code of the variant must be shown, because the issue also asks for "a reader variant"; and the question of the mixed document above.
