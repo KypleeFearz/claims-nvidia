@@ -1,0 +1,31 @@
+{
+  "set": "p1",
+  "issue": 22,
+  "purpose": "Difficult documents of issue #22 for the Nemotron Parse reader: a dark phone photo, a scan with a stamp over the total, a three-page scan with a long table.",
+  "documents": [
+    {
+      "file": "p1-01-medical-invoice-low-light.jpg",
+      "document_type": "medical_invoice",
+      "kind": "photo",
+      "case": "low_light",
+      "source_document": "kit-lukas-clean/medical-invoice.pdf",
+      "pages": 1
+    },
+    {
+      "file": "p1-02-repair-quote-stamp-scan.pdf",
+      "document_type": "repair_quote",
+      "kind": "scan",
+      "case": "stamp_over_total",
+      "source_document": "kit-anna-theft/repair-quote.pdf",
+      "pages": 1
+    },
+    {
+      "file": "p1-03-repair-invoice-long-table-scan.pdf",
+      "document_type": "repair_invoice",
+      "kind": "scan",
+      "case": "long_table",
+      "source_document": "mp1/mp1-01-repair-invoice-carried-forward.pdf",
+      "pages": 3
+    }
+  ]
+}

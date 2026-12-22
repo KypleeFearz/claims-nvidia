@@ -96,6 +96,8 @@ The luggage report is a new document type, `luggage_report`: the airline report 
 
 **Hard versions** (`hard/`, for the reader, not for a claim story): the same content in other bytes. Six scans (150 DPI, grey, turned 1 to 2 degrees, noise and blur, a one-page PDF that holds only the image: no text layer) of `claim-2-property/repair-invoice`, `kit-lukas-clean/medical-invoice`, `claim-1-travel/booking-confirmation`, `claim-1-travel/medical-certificate`, `kit-anna-theft/police-report`, `kit-anna-luggage/receipt-jacket-shoes`. Three phone photos (a page on a wooden table, tilted, unevenly lit, JPEG) of the repair invoice, the receipt and the luggage report. Each has an `expected.json` with the fields of its source plus `variant` (`scan` or `photo`) and `source_document`. A scan loses the PDF metadata, so T001 and T002 cannot fire on it: that is the case for the reader, not for the checks.
 
+**Difficult versions for issue #22** (`p1/`, for the reader, not part of the kit): three documents that keep the answer key of their source. A dark phone photo of `kit-lukas-clean/medical-invoice`, a scan of `kit-anna-theft/repair-quote` with a "RECEIVED" stamp over the total, and a scan of three pages of a repair invoice with a table of 12 lines. A person can read every value. `manifest.json` names the difficulty and the source of each document.
+
 The damage photos stay drawings (D35): a kitchen floor (two), a forced door, a bathroom floor.
 
 ## Test set

@@ -33,7 +33,8 @@ from tests.reader_contract import MOCK
 
 ROOT = MOCK.parents[1]
 MP1 = MOCK / "mp1"
-NEW_SETS = frozenset({"n1", "mp1", "c1"})  # folders of data/mock that are not the kit
+# folders of data/mock that are not the kit
+NEW_SETS = frozenset({"n1", "mp1", "c1", "p1"})
 STEMS = [
     "mp1-01-repair-invoice-carried-forward",
     "mp1-02-medical-invoice-continued",
@@ -444,7 +445,8 @@ def corpus() -> frozenset[str]:
     logging.getLogger("pypdf").setLevel(logging.ERROR)
     texts: list[str] = []
     for p in sorted(MOCK.rglob("*")):
-        if p.relative_to(MOCK).parts[0] == "mp1":
+        # p1 (#22) is made from the kit and from mp1-01 on purpose: it shares their text
+        if p.relative_to(MOCK).parts[0] in ("mp1", "p1"):
             continue
         if p.suffix == ".json":
             texts.append(p.read_text("utf-8"))

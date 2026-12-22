@@ -10,6 +10,7 @@ tests compare the pixels with a tolerance, as they do for the damage photos.
 
 import io
 import random
+from collections.abc import Callable
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -38,9 +39,19 @@ def _noise(size: tuple[int, int], seed: int, amplitude: int) -> Image.Image:
     )
 
 
-def scan(pdf: Path, out: Path, seed: int, angle: float) -> None:
-    """A flat-bed scan: grey, turned by `angle` degrees, a little blur and noise."""
-    page = render(pdf).convert("L").point(lambda v: v * 94 // 100)  # grey paper
+def scan(
+    pdf: Path,
+    out: Path,
+    seed: int,
+    angle: float,
+    mark: Callable[[Image.Image], Image.Image] | None = None,
+) -> None:
+    """A flat-bed scan: grey, turned by `angle` degrees, a little blur and noise.
+    `mark` draws on the page image (a stamp) before the scan changes it."""
+    page = render(pdf)
+    if mark is not None:
+        page = mark(page)
+    page = page.convert("L").point(lambda v: v * 94 // 100)  # grey paper
     page = page.rotate(angle, Image.Resampling.BICUBIC, fillcolor=226)  # scanner lid
     page = page.filter(ImageFilter.GaussianBlur(0.9))
     page = ImageChops.add(page, _noise(page.size, seed, 7), scale=1.0, offset=-128)
@@ -99,8 +110,11 @@ def _table(size: tuple[int, int], seed: int) -> Image.Image:
     return img
 
 
-def photo(pdf: Path, out: Path, seed: int) -> None:
-    """A phone photo of the page on a table: tilted, uneven light, JPEG, no EXIF."""
+def photo(
+    pdf: Path, out: Path, seed: int, exposure: float = 1.0, noise: int = 5
+) -> None:
+    """A phone photo of the page on a table: tilted, uneven light, JPEG, no EXIF.
+    `exposure` below 1 darkens the picture, `noise` is the sensor noise."""
     page = render(pdf)
     flat = _table((1800, 2300), seed)
     shadow = Image.new("L", flat.size, 255)
@@ -133,9 +147,11 @@ def photo(pdf: Path, out: Path, seed: int) -> None:
         .convert("RGB"),
     )
     img = ImageChops.multiply(img, light)
+    if exposure != 1.0:
+        img = img.point(lambda v: int(v * exposure))
     img = img.filter(ImageFilter.GaussianBlur(0.9))
     img = ImageChops.add(
-        img, _noise(size, seed, 5).convert("RGB"), scale=1.0, offset=-128
+        img, _noise(size, seed, noise).convert("RGB"), scale=1.0, offset=-128
     )
     img.save(out, "JPEG", quality=85)
 
