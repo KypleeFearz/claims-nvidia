@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { send } from './api'
-import { ChecksSection, chf, ExtractedSection, FraudReportSection, OutcomeSection, ProposalSection } from './PipelineSections'
+import FieldReview from './FieldReview'
+import { ChecksSection, chf, FraudReportSection, OutcomeSection, ProposalSection } from './PipelineSections'
 import type { PipelineClaim } from './PipelineSections'
 
 // The handler desk (issue #84, package B3): the queue of the claims that wait for a person, and the
@@ -406,15 +407,17 @@ function CasePage({ claimId, onDecided }: { claimId: string; onDecided: () => un
   const [amount, setAmount] = useState('') // CHF to approve: the proposal, until the handler types another amount
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [stale, setStale] = useState(false) // the server refused a decision (409): the claim changed after this page loaded it
 
+  const show = (c: Case) => {
+    setClaim(c)
+    setAmount(c.proposal?.payable == null ? '' : String(c.proposal.payable))
+    setError('')
+    setStale(false)
+  }
   useEffect(() => {
     const fail = () => setError('The server did not answer.')
-    send<Case>(`/claims/${claimId}`)
-      .then((c) => {
-        setClaim(c)
-        setAmount(c.proposal?.payable == null ? '' : String(c.proposal.payable))
-      })
-      .catch(fail)
+    send<Case>(`/claims/${claimId}`).then(show).catch(fail)
     send<Message[]>(`/claims/${claimId}/messages`).then(setMessages).catch(fail)
     send<Record<string, number>>('/handlers/authority')
       .then((a) => setAuthority(a && typeof a === 'object' && !Array.isArray(a) ? a : {}))
@@ -441,6 +444,7 @@ function CasePage({ claimId, onDecided }: { claimId: string; onDecided: () => un
           action,
           by,
           reason,
+          seen: claim?.field_reviews?.length ?? 0, // issue #28: the server refuses a decision from a page older than a field review
           ...(action === 'approve' && amount.trim() !== '' ? { amount: Number(amount) } : {}),
           ...(action === 'refuse' && said.trim() !== '' ? { customer_reason: said } : {}),
         }),
@@ -448,6 +452,7 @@ function CasePage({ claimId, onDecided }: { claimId: string; onDecided: () => un
       const body = (await res.json()) as Case & { detail?: string }
       if (!res.ok) {
         setError(typeof body.detail === 'string' ? body.detail : 'The decision was not saved.')
+        setStale(res.status === 409)
         return
       }
       setClaim(body)
@@ -554,6 +559,11 @@ function CasePage({ claimId, onDecided }: { claimId: string; onDecided: () => un
           </div>
         )}
         {error && <p className="pill pill-bad">{error}</p>}
+        {error && stale && (
+          <button type="button" onClick={() => void send<Case>(`/claims/${claimId}`).then(show)}>
+            Load the claim again
+          </button>
+        )}
 
         {claim.notice && claim.notice.length > 0 && (
           <div className="stack" aria-label="First notice">
@@ -614,12 +624,30 @@ function CasePage({ claimId, onDecided }: { claimId: string; onDecided: () => un
         <ExpertSection claim={claim} canAsk={canDecide} post={change} onAmount={(a) => setAmount(String(a))} />
         <RecoverySection claim={claim} post={change} />
         {claim.fraud_report && <FraudReportSection report={claim.fraud_report} />}
+        {/* issue #28: what the assessment after a field review replaced. It stays to read; it is not the present assessment */}
+        {(claim.field_reviews ?? [])
+          .filter((r) => r.earlier_report || r.earlier_case)
+          .map((r) => (
+            <details key={r.number}>
+              <summary>{`Earlier assessment, replaced after field review ${r.number}: not the present one`}</summary>
+              {r.earlier_case && <InvestigationSection case_={r.earlier_case as Investigation} open={false} change={() => Promise.resolve()} />}
+              {r.earlier_report && <FraudReportSection report={r.earlier_report} />}
+            </details>
+          ))}
         <ProposalSection claim={claim} />
         <OutcomeSection claim={claim} />
         <ChecksSection claim={claim} ran={claim.outcome !== null} />
         {history && <HistorySection history={history} />}
-        <ExtractedSection docs={claim.documents} claimId={claim.id} />
-        {/* issue #28 (the intern): confirm or correct a field goes here, next to its source page */}
+        {/* issue #28: the handler confirms or corrects a field next to its source page. A saved review comes
+            back with a new assessment, so the amount to approve follows the new proposal, and the queue loads again. */}
+        <FieldReview
+          claim={claim}
+          by={by}
+          onSaved={(c) => {
+            show(c)
+            onDecided()
+          }}
+        />
 
         <div className="stack" aria-label="Conversation">
           <h3>Conversation</h3>

@@ -228,6 +228,19 @@ test.each([
   )
 })
 
+test('a value that a handler typed shows as typed in the extracted data and in the proposal line that uses it', async () => {
+  const typed = 'trip_price 2: typed by Sofia Brunner (field review 1), not read by the model, which gave 1.'
+  const field_reviews = [{ number: 1, document_id: booking.id, field: 'trip_price', action: 'correct', value: 2, reason: 'Why.', by: 'Sofia Brunner', time: '2026-12-18T10:00:00Z' }]
+  const proposal = { wording: 'W', lines: [{ label: 'Documented loss', amount: 2, reason: 'Trip price 2.00.', article: '', sources: [], typed }], payable: 2, needs_person: [] }
+  serve({ ...emptyClaim, documents: [{ ...booking, fields: [{ name: 'trip_price', value: 1, source: { page: 1, snippet: 'x' } }] }], field_reviews, proposal, signals: [{ ...c003, detail: typed }], score: 15, outcome: 'handler_review' })
+  render(<PipelinePanel claimId="CL-1" />)
+  FakeEventSource.all[0].emit(event(1, { stage: 'field_review' }))
+  FakeEventSource.all[0].emit(event(2, { stage: 'run_checks' }))
+  expect(await screen.findByText('2 · typed by Sofia Brunner (field review 1) · read by the model: 1')).toBeInTheDocument()
+  expect(screen.getByLabelText('Settlement proposal')).toHaveTextContent(typed)
+  expect(screen.getByLabelText('Checks and signals')).toHaveTextContent(typed) // the evidence page alone shows the value of the reader
+})
+
 test('the sections come in the order Outcome, Checks and signals, Extracted data, Events', async () => {
   serve({ ...emptyClaim, documents: [{ ...booking, fields: [{ name: 'trip_price', value: 1, source: { page: 1, snippet: 'x' } }] }], signals: [c003], score: 15, outcome: 'straight_through' })
   render(<PipelinePanel claimId="CL-1" />)

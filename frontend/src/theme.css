@@ -1301,3 +1301,38 @@ table th[scope='row'] {
   gap: 6px;
 }
 
+/* Field review (issue #28): the source page and the fields side by side, or one above the other in a narrow panel. */
+.review-doc {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+/* the source stays in view while the handler goes down the fields of the document */
+.review-preview {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+}
+iframe.review-preview {
+  height: min(460px, 45vh);
+}
+img.review-preview {
+  max-height: min(300px, 45vh);
+  object-fit: contain;
+}
+.review-correction {
+  margin-top: 6px;
+  padding-left: 8px;
+  border-left: 3px solid var(--accent);
+}
+.review-history {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}

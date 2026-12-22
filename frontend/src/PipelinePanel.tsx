@@ -31,7 +31,7 @@ const pillOf = (e: PipelineEvent) => {
   return 'pill-idle'
 }
 
-const RELOAD = ['extract_document', 'run_checks', 'check_tampering', 'check_consistency', 'assess_and_route', 'write_fraud_report']
+const RELOAD = ['extract_document', 'run_checks', 'check_tampering', 'check_consistency', 'assess_and_route', 'write_fraud_report', 'field_review']
 
 // a new claim remounts the list, so the old events never show under it
 export default function PipelinePanel({ claimId }: { claimId: string | null }) {
@@ -80,7 +80,7 @@ function Events({ claimId }: { claimId: string | null }) {
         {claim && <OutcomeSection claim={claim} />}
         {claim && <ProposalSection claim={claim} />}
         {claim && <ChecksSection claim={claim} ran={checksRan} />}
-        {claim && <ExtractedSection docs={claim.documents} claimId={claimId!} />}
+        {claim && <ExtractedSection docs={claim.documents} claimId={claimId!} reviews={claim.field_reviews} />}
         <h3>Events</h3>
         {events.length === 0 ? (
           <p className="muted">No event yet. Start a claim in the customer panel.</p>

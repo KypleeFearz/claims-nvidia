@@ -1,8 +1,8 @@
 // The claim sections of the pipeline panel: fraud report, outcome, checks and signals, extracted data.
 
 export type Source = { document_id: string; page: number; snippet: string | null }
-export type Field = { name: string; value: unknown; source: { page: number; snippet: string | null; box?: number[] | null } }
-export type Doc = { id: string; file: string; document_type: string; fields: Field[]; file_metadata: { original_name?: string } }
+export type Field = { name: string; value: unknown; confidence?: number; source: { page: number; snippet: string | null; box?: number[] | null } }
+export type Doc = { id: string; file: string; document_type: string; pages?: number; fields: Field[]; file_metadata: { original_name?: string } }
 export type Signal = { code: string; title: string; severity: string; points: number; detail: string; evidence: Source[] }
 export type Finding = { code: string; title: string; saw: string; where: string[]; expected: string }
 export type FraudReport = {
@@ -13,9 +13,21 @@ export type FraudReport = {
   not_checked: string[]
   next_steps: string[]
 }
-export type ProposalLine = { label: string; amount: number; reason: string; article: string; sources: Source[] }
+export type ProposalLine = { label: string; amount: number; reason: string; article: string; sources: Source[]; typed?: string }
 export type Proposal = { wording: string; lines: ProposalLine[]; payable: number | null; needs_person: string[] }
+// One review of a field by a handler (issue #28), as the backend stores it. The list of a claim only grows.
+// `earlier_report`, `earlier_case`: the fraud report and the concluded case that the assessment after this review replaced.
+export type Review = { number: number; document_id: string; field: string; action: 'confirm' | 'correct'; value: unknown; reason: string; by: string; time: string; earlier_report?: FraudReport | null; earlier_case?: object | null }
+// The correction that gives the value of a field: the last one, unless it typed what the reader gave
+// (the rule of `Claim.typed` in the backend). A later confirmation does not change who typed the value.
+export const typedOf = (reviews: Review[] | undefined, docId: string, f: Field) => {
+  const last = (reviews ?? []).filter((r) => r.document_id === docId && r.field === f.name && r.action === 'correct').at(-1)
+  return last && last.value !== f.value ? last : undefined
+}
+// a value that a handler typed is the value in force: the checks and the proposal use it
+const inForce = (f: Field, t?: Review) => (t ? `${String(t.value)} · typed by ${t.by} (field review ${t.number}) · read by the model: ${String(f.value)}` : String(f.value))
 export type PipelineClaim = {
+  field_reviews?: Review[]
   proposal?: Proposal | null
   documents: Doc[]
   signals: Signal[]
@@ -141,7 +153,10 @@ export function ProposalSection({ claim }: { claim: PipelineClaim }) {
                 <tr key={l.label}>
                   <th scope="row">{l.label}</th>
                   <td className="mono">{l.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
-                  <td>{l.reason}</td>
+                  <td>
+                    {l.reason}
+                    {l.typed && <div className="muted">{l.typed}</div>}
+                  </td>
                   <td className="muted">{l.article}</td>
                   <td className="muted">
                     {l.sources.map((s) => (
@@ -196,6 +211,8 @@ export function ChecksSection({ claim, ran }: { claim: PipelineClaim; ran: boole
                     {s.evidence.length === 0
                       ? s.detail
                       : s.evidence.map((e) => <div key={`${e.document_id}-${e.page}`}>{`${docName(claim.documents, e.document_id)} · page ${e.page}`}</div>)}
+                    {/* after a field review the page can show a value that a handler replaced: the detail names it */}
+                    {s.evidence.length > 0 && claim.field_reviews?.length ? <div>{s.detail}</div> : null}
                   </td>
                 </tr>
               ))}
@@ -207,7 +224,7 @@ export function ChecksSection({ claim, ran }: { claim: PipelineClaim; ran: boole
   )
 }
 
-export function ExtractedSection({ docs, claimId }: { docs: Doc[]; claimId: string }) {
+export function ExtractedSection({ docs, claimId, reviews }: { docs: Doc[]; claimId: string; reviews?: Review[] }) {
   if (docs.length === 0) return null
   return (
     <div className="stack" aria-label="Extracted data">
@@ -240,7 +257,7 @@ export function ExtractedSection({ docs, claimId }: { docs: Doc[]; claimId: stri
                   {d.fields.map((f) => (
                     <tr key={f.name}>
                       <td>{f.name}</td>
-                      <td className="mono">{String(f.value)}</td>
+                      <td className="mono">{inForce(f, typedOf(reviews, d.id, f))}</td>
                       <td className="muted">{f.source.snippet ? `page ${f.source.page} · “${f.source.snippet}”` : `page ${f.source.page} · box ${f.source.box?.join(', ') ?? ''}`}</td>
                     </tr>
                   ))}

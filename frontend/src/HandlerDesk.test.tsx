@@ -159,7 +159,7 @@ test('Approve sends the decision with the handler and the reason, then shows the
   fireEvent.click(within(page).getByRole('button', { name: 'Approve' }))
   await waitFor(() => expect(within(page).getByLabelText('Decisions')).toHaveTextContent('approve · CHF 3,000.00 · David Frei · Fits.'))
   const post = (fetchMock.mock.calls as Call[]).find(([u, i]) => u === '/claims/CL-review/decisions' && i?.method === 'POST')![1]!
-  expect(JSON.parse(post.body as string)).toEqual({ action: 'approve', by: 'David Frei', reason: 'Fits.', amount: 3000 })
+  expect(JSON.parse(post.body as string)).toEqual({ action: 'approve', by: 'David Frei', reason: 'Fits.', seen: 0, amount: 3000 })
   expect(within(page).getByRole('heading', { level: 2 })).toHaveTextContent('approved')
   // decided: no action left
   expect(within(page).queryByRole('button', { name: 'Approve' })).toBeNull()
@@ -409,7 +409,7 @@ test('a refusal is sent with the reason for the customer, then a second handler 
   fireEvent.click(within(page).getByRole('button', { name: 'Refuse' }))
   expect(await within(page).findByText(/A second handler must confirm the refusal\. David Frei wrote: Exclusion 4\.2\./)).toBeInTheDocument()
   const sent = calls.find(([u]) => u === '/claims/CL-review/decisions')![1]!
-  expect(JSON.parse(sent.body as string)).toEqual({ action: 'refuse', by: 'Sofia Brunner', reason: 'Exclusion 4.2.', customer_reason: 'The policy does not cover this cause.' })
+  expect(JSON.parse(sent.body as string)).toEqual({ action: 'refuse', by: 'Sofia Brunner', reason: 'Exclusion 4.2.', seen: 0, customer_reason: 'The policy does not cover this cause.' })
   // the claim waits: the second handler confirms the refusal or returns it; he does not approve an amount
   expect(within(page).getByRole('button', { name: 'Confirm the refusal' })).toBeInTheDocument()
   expect(within(page).getByRole('button', { name: 'Return to review' })).toBeInTheDocument()
@@ -434,4 +434,36 @@ test('a decided claim still shows the report of the expert, with no button for a
   expect(card).toHaveTextContent('Atelier Expertise: Fair cost: CHF 2,700.')
   expect(within(page).queryByRole('button', { name: /Use CHF/ })).toBeNull()
   expect(within(page).queryByRole('button', { name: 'Ask an expert' })).toBeNull()
+})
+
+test('a saved field review brings a new assessment: the amount to approve follows the new proposal', async () => {
+  const fetchMock = stub(() => Response.json({ detail: 'the claim has a newer field review: load it again' }, { status: 409 }))
+  const base = fetchMock.getMockImplementation()!
+  const earlier_case = { tasks: [], notes: [{ by: 'Sofia Brunner', text: 'Call with the repair company.', time: '2026-12-18T09:00:00Z' }], conclusion: null }
+  const correction = { number: 1, document_id: 'D-1', field: 'total', action: 'correct', value: 3020, reason: 'The invoice says 3,020.', by: 'Sofia Brunner', time: '2026-12-18T10:00:00Z', earlier_case }
+  const reviewed = { ...full('in_review'), field_reviews: [correction], proposal: { ...full('in_review').proposal, payable: 2820 } }
+  fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+    if (url !== '/claims/CL-review/review') return base(url, init)
+    return Promise.resolve(Response.json(init?.method === 'POST' ? reviewed : { editable: true, why_not: '', open: [] }))
+  })
+  render(<HandlerDesk />)
+  const page = await open()
+  expect(within(page).getByLabelText('Amount to approve')).toHaveValue(3000)
+  fireEvent.click(await within(page).findByRole('button', { name: 'Correct' }))
+  fireEvent.change(within(page).getByLabelText('Right value of total'), { target: { value: '3020' } })
+  fireEvent.change(within(page).getByLabelText('Reason for total'), { target: { value: 'The invoice says 3,020.' } })
+  fireEvent.click(within(page).getByRole('button', { name: 'Save' }))
+  // an approval must not stand on the amount of the older proposal
+  await waitFor(() => expect(within(page).getByLabelText('Amount to approve')).toHaveValue(2820))
+  expect(within(page).getByLabelText('Settlement proposal')).toHaveTextContent('CHF 2,820.00')
+  // the case that the new assessment replaced stays to read, under its own heading
+  expect(within(page).getByText('Earlier assessment, replaced after field review 1: not the present one').parentElement).toHaveTextContent('Call with the repair company.')
+  // a decision names the field reviews that its page shows. The server refuses an older page (409): one action loads the claim again
+  fireEvent.click(within(page).getByRole('button', { name: 'Approve' }))
+  const again = await within(page).findByRole('button', { name: 'Load the claim again' })
+  const sent = (fetchMock.mock.calls as Call[]).find(([u]) => u === '/claims/CL-review/decisions')![1]!
+  expect(JSON.parse(sent.body as string)).toMatchObject({ action: 'approve', seen: 1, amount: 2820 })
+  fireEvent.click(again)
+  await waitFor(() => expect(within(page).getByLabelText('Amount to approve')).toHaveValue(3000))
+  expect(within(page).queryByRole('button', { name: 'Load the claim again' })).toBeNull()
 })
