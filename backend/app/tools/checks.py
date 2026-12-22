@@ -19,7 +19,7 @@ def register(gateway: Gateway, uploads: Path) -> None:
         claim = gateway.store.get_claim(claim_id)
         if claim is None:
             raise KeyError(f"unknown claim: {claim_id}")
-        return claim
+        return claim.effective()  # with the values that a handler reviewed (#28)
 
     def add(claim: Claim, found: list[Signal]) -> dict[str, Any]:
         new = {s.code for s in found}

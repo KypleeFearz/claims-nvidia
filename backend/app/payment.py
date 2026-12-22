@@ -122,6 +122,8 @@ class ExportRecord(BaseModel):
 def export_record(claim: Claim) -> ExportRecord:
     assert claim.policy and claim.payment and claim.outcome
     approvals = [d for d in claim.decisions if d.action == "approve"]
+    last = {(r.document_id, r.field): r for r in claim.field_reviews}
+    typed = claim.typed()
     return ExportRecord(
         claim_id=claim.id,
         customer_id=claim.customer.id,
@@ -152,8 +154,13 @@ def export_record(claim: Claim) -> ExportRecord:
                 "document_id": f.source.document_id,
                 "page": f.source.page,
             }
-            for d in claim.documents
+            # issue #28: who reviewed the field last and, for a typed value, what the
+            # reader gave and who typed it
+            | ({"reviewed_by": last[d.id, f.name].by} if (d.id, f.name) in last else {})
+            | ({"read_value": t.read.value, "typed_by": t.by} if t else {})
+            for d in claim.effective().documents
             for f in d.fields
+            for t in [typed.get((d.id, f.name))]
         ],
     )
 

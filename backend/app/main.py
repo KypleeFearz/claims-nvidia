@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
@@ -22,6 +22,8 @@ from app.bench import router as bench_router
 from app.checks.history import profile
 from app.demo import router as demo_router
 from app.docintel.reader import get_reader
+from app.field_review import BadReview, ReviewView, Unknown, review_field
+from app.field_review import view as review_view
 from app.handler import AUTHORITY, HANDLERS, BadDecision, decide
 from app.investigation import NotAllowed, add_note, set_task
 from app.lifecycle import IllegalMove
@@ -95,12 +97,23 @@ class RecoveryResult(BaseModel):
     reason: str = Field(default="", max_length=2000)
 
 
+class NewFieldReview(BaseModel):
+    by: str
+    document_id: str
+    field: str
+    action: Literal["confirm", "correct"]
+    value: str | None = Field(default=None, max_length=500)  # the typed text
+    reason: str = Field(default="", max_length=500)
+    seen: int = Field(ge=0)  # the number of reviews of the claim that the page showed
+
+
 class NewDecision(BaseModel):
     action: str
     by: str
     reason: str = Field(default="", max_length=2000)
     amount: float | None = Field(default=None, ge=0, le=10_000_000)
     customer_reason: str = Field(default="", max_length=1000)
+    seen: int | None = Field(default=None, ge=0)  # field reviews that the page showed
 
 
 async def mcp_endpoint(scope: Scope, receive: Receive, send: Send) -> None:
@@ -243,6 +256,7 @@ def create_app() -> FastAPI:
                     body.reason,
                     body.amount,
                     body.customer_reason,
+                    body.seen,
                 )
             except KeyError:
                 raise HTTPException(404, "unknown claim") from None
@@ -346,6 +360,27 @@ def create_app() -> FastAPI:
             body.by,
             lambda: add_note(s, claim_id, body.by, body.text),
         )
+
+    @app.get("/claims/{claim_id}/review")
+    def get_review(claim_id: str, request: Request) -> ReviewView:
+        """Can a handler review the fields now, and which ones still need a person
+        (issue #28). The customer panel never calls it."""
+        return review_view(claim_or_404(request, claim_id))
+
+    @app.post("/claims/{claim_id}/review")
+    def post_review(claim_id: str, body: NewFieldReview, request: Request) -> Claim:
+        """A handler confirms or corrects one field; the checks and the routing run
+        again (issue #28). Nothing is paid, approved or refused here."""
+        with claim_lock(request, claim_id):
+            try:
+                s, uploads = store(request), request.app.state.uploads
+                return review_field(s, uploads, claim_id, **body.model_dump())
+            except Unknown as e:
+                raise HTTPException(404, str(e)) from None
+            except BadReview as e:
+                raise HTTPException(422, str(e)) from None
+            except NotAllowed as e:
+                raise HTTPException(409, str(e)) from None
 
     @app.get("/claims/{claim_id}/export")
     def claim_export(claim_id: str, request: Request) -> ExportRecord:

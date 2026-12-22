@@ -61,9 +61,13 @@ def decide(
     reason: str,
     amount: float | None = None,
     customer_reason: str = "",
+    seen: int | None = None,
 ) -> Claim:
     """One decision of one handler. `KeyError`: unknown claim. `BadDecision`: the
-    request is wrong. `IllegalMove`: the status of the claim does not allow it."""
+    request is wrong. `IllegalMove`: the status of the claim does not allow it, or
+    the page of the handler is older than a field review (issue #28): `seen` is the
+    number of field reviews that the page showed, and no number means none. This
+    guards a decision against the reviews only, not against another change."""
     reason, customer_reason = reason.strip(), " ".join(customer_reason.split())
     if action not in TARGET or action in PROPOSALS:
         known = ", ".join(a for a in TARGET if a not in PROPOSALS)
@@ -73,6 +77,8 @@ def decide(
     claim = store.get_claim(claim_id)
     if claim is None:
         raise KeyError(claim_id)
+    if (seen or 0) != len(claim.field_reviews):
+        raise IllegalMove("the claim has a newer field review: load it again")
     waiting = claim.status == ClaimStatus.waiting_approval
     pending = (
         next((d for d in reversed(claim.decisions) if d.action in PROPOSALS), None)

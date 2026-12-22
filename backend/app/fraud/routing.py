@@ -67,6 +67,9 @@ def route(
     proposal = propose(claim)
     if proposal is not None and claim.documents:
         reasons += [f"Settlement: {why}" for why in proposal.needs_person]
+    # nor on a value that a person confirmed or typed (issue #28): that person decides
+    if claim.field_reviews:
+        reasons.append("A handler reviewed a field: a handler decides.")
     # nor to an account that it cannot confirm (issue #94)
     if claim.policy is not None and (why := payee_problem(claim)):
         reasons.append(f"Payment: {why}")

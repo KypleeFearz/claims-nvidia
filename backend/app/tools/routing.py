@@ -13,11 +13,12 @@ from typing import Any
 
 from app.checks.history import check_history
 from app.checks.rules import run_rules
+from app.field_review import attribute
 from app.fraud.report import write_report
 from app.fraud.routing import route
 from app.fraud.routing import score as sum_points
 from app.investigation import open_case
-from app.models import Claim, Outcome
+from app.models import Claim, Outcome, Proposal
 from app.payment import set_reserve, settle
 from app.settlement import propose
 from app.tools.gateway import Gateway
@@ -30,7 +31,16 @@ def register(gateway: Gateway) -> None:
         claim = gateway.store.get_claim(claim_id)
         if claim is None:
             raise KeyError(f"unknown claim: {claim_id}")
-        return claim
+        return claim.effective()  # with the values that a handler reviewed (#28)
+
+    def proposed(claim: Claim) -> Proposal | None:
+        """The proposal. It and the signals name each value that a handler typed."""
+        proposal = propose(claim)  # code, no model: the handler approves it
+        if claim.field_reviews:
+            attribute(claim, claim.signals, proposal)
+            dumped = [s.model_dump(mode="json") for s in claim.signals]
+            gateway.store.update_claim(claim.id, {"signals": dumped})
+        return proposal
 
     def run_checks(claim_id: str) -> dict[str, Any]:
         claim = load(claim_id)
@@ -44,7 +54,7 @@ def register(gateway: Gateway) -> None:
         claim = load(claim_id)
         total = sum_points(claim.signals)
         outcome, reasons = route(claim, claim.signals, WORKFLOWS.get(claim.type or ""))
-        proposal = propose(claim)  # code, no model: the handler approves it
+        proposal = proposed(claim)
         if outcome == Outcome.investigation:
             # its own event (rule 5); it saves the outcome and the report together
             gateway.call(claim_id, "write_fraud_report", {"claim_id": claim_id})
@@ -80,10 +90,9 @@ def register(gateway: Gateway) -> None:
                 "a fraud report is only for a claim routed to investigation"
             )
         total = sum_points(claim.signals)
+        proposal = proposed(claim)
         report = write_report(claim, claim.signals, outcome, total)
-        gateway.store.save_routing(
-            claim_id, total, outcome, reasons, report, propose(claim)
-        )
+        gateway.store.save_routing(claim_id, total, outcome, reasons, report, proposal)
         open_case(gateway.store, claim_id)  # the plan of the investigator (#92)
         return report.model_dump(mode="json")
 

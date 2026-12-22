@@ -169,6 +169,9 @@ class ProposalLine(BaseModel):
     reason: str
     article: str = ""  # of the general conditions (data/mock/policy_wordings.json)
     sources: list[Source] = []
+    typed: str = (
+        ""  # the values of this line that a handler typed (#28); not in a letter
+    )
 
 
 class Proposal(BaseModel):
@@ -285,6 +288,25 @@ class Investigation(BaseModel):
     conclusion: Conclusion | None = None
 
 
+class FieldReview(BaseModel):
+    """One review of one extracted field by a handler (issue #28). It is what a person
+    says, so it has no confidence. `read` is the field as the reader gave it then:
+    value, confidence and source. The list on the claim only grows. `earlier_report`
+    and `earlier_case` are what the assessment after this review replaced."""
+
+    number: int  # 1, 2, ...: the order on the claim
+    document_id: str
+    field: str
+    action: Literal["confirm", "correct"]
+    value: Any  # what the document shows, by the handler; for `confirm`: as it was
+    reason: str = ""
+    by: str
+    time: datetime
+    read: ExtractedField
+    earlier_report: FraudReport | None = None
+    earlier_case: Investigation | None = None
+
+
 class Claim(BaseModel):
     id: str
     customer: Customer
@@ -313,6 +335,33 @@ class Claim(BaseModel):
     )
     payment: Payment | None = None
     opened_at: datetime | None = None  # None: a claim made before issue #84
+    field_reviews: list[FieldReview] = []  # by the handlers, oldest first (issue #28)
+
+    def typed(self) -> dict[tuple[str, str], FieldReview]:
+        """Per field (document id, name), the correction that gives its value: the
+        last one. A confirmation changes no value, so the handler who typed a value
+        stays its author. A correction back to what the reader gave is not here."""
+        last = {
+            (r.document_id, r.field): r
+            for r in self.field_reviews
+            if r.action == "correct"
+        }
+        return {k: r for k, r in last.items() if r.value != r.read.value}
+
+    def effective(self) -> "Claim":
+        """The claim with the values that the handlers typed. The confidence and the
+        source stay the ones of the reader. The checks, the routing and the
+        settlement read this copy. It is never saved: the stored documents hold what
+        the reader gave."""
+        typed = self.typed()
+        if not typed:
+            return self
+        claim = self.model_copy(deep=True)
+        for doc in claim.documents:
+            for f in doc.fields:
+                if (doc.id, f.name) in typed:
+                    f.value = typed[doc.id, f.name].value
+        return claim
 
 
 class Message(BaseModel):
